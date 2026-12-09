@@ -1,0 +1,9 @@
+# Roommate discovery privacy
+
+Discovery is restricted to the authenticated student and backend-filtered peers who are verified and active, belong to the same institute, have an eligible matching phase and accommodation category, and have both opted in. Either direction of a block excludes the pair. A recommendation includes a display name, selected phase/event context, score/coverage, shared preference labels, and unknown dimensions. It does not include email, phone, roll number, booking reference, bed, pass credential, or support data. It is not a public directory.
+
+Consent is rechecked by the discovery and connection-request services. Withdrawal prevents future discovery and cancels pending requests for that student. A connection conveys no authorization to view the other student's academic or booking record and performs no reservation, hold, or inventory operation. The pre-existing friend invitation route remains available and continues to require each student to book individually.
+
+Students can block and privately report another opted-in eligible student. Reports are only listed to the reporter or an authenticated administrator; ordinary staff have no report route. Admin status changes are audited. Report submission is rate-limited. In-app notifications on new requests and accept/decline outcomes contain no contact data or preference details.
+
+**Limitations:** blocked-pair and report access were not exercised against PostgreSQL; notification dispatch was not browser-tested. The application has a global ADMIN role for these endpoints, so institute-scoped moderation requires existing authorization architecture/configuration review. Connection history is actor-attributed; it is retained while its connection exists and cascades when a participant/phase is deleted according to the new schema.

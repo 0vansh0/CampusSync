@@ -1,0 +1,43 @@
+{
+  "name": "@campussync/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "preview": "vite preview",
+    "analyze": "vite build --mode analyze",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@campussync/shared": "0.1.0",
+    "@campussync/validation": "0.1.0",
+    "@fontsource-variable/inter": "^5",
+    "@radix-ui/react-dialog": "^1",
+    "@radix-ui/react-slot": "^1",
+    "@tanstack/react-query": "^5",
+    "class-variance-authority": "^0.7",
+    "clsx": "^2",
+    "framer-motion": "^14.14.0",
+    "html5-qrcode": "^2.3.8",
+    "i18next": "^27.2.11",
+    "lucide-react": "^0.468",
+    "react": "^19",
+    "react-dom": "^19",
+    "react-i18next": "^18.0.3",
+    "react-router-dom": "^7",
+    "socket.io-client": "^4.8.4",
+    "tailwind-merge": "^3",
+    "zustand": "^5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^4",
+    "rollup-plugin-visualizer": "^7.3.0",
+    "tailwindcss": "^4",
+    "vite": "^7.3.8"
+  }
+}

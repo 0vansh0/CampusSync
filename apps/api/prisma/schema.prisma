@@ -1,0 +1,2274 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+  STAFF
+}
+
+enum CommunicationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum CommunicationDeliveryStatus {
+  PENDING
+  PROCESSING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  SUPPRESSED
+}
+
+model User {
+  id                               String                  @id @default(cuid())
+  email                            String                  @unique
+  name                             String
+  deskPhone                        String?
+  passwordHash                     String
+  role                             Role
+  isDemo                           Boolean                 @default(false)
+  student                          StudentProfile?
+  staff                            StaffProfile?
+  sessions                         RefreshSession[]
+  bookingHistory                   StudentBookingHistory[]
+  auditLogs                        AuditLog[]
+  createdAt                        DateTime                @default(now())
+  updatedAt                        DateTime                @updatedAt
+  inventoryOperations              InventoryOperation[]
+  createdImmersions                ImmersionEvent[]
+  notifications                    Notification[]
+  communicationPreference          CommunicationPreference?
+  waitlistActions                   WaitlistEntryHistory[]
+  roomChangeActions                 RoomChangeHistory[]
+  roomSwapActions                   RoomSwapHistory[]
+  reviewedRoomChanges              RoomChangeRequest[] @relation("RoomChangeReviewer")
+  reviewedRoomSwaps                RoomSwapRequest[]   @relation("RoomSwapReviewer")
+  reviewedLateDepartures           LateDepartureRequest[]  @relation("LateDepartureReviewer")
+  studentImports                   StudentImport[]
+  configuredHousekeepingChecklists HousekeepingChecklist[]
+  supportMessages                  SupportMessage[]        @relation("SupportMessageAuthor")
+  supportHistory                   SupportTicketHistory[]  @relation("SupportHistoryActor")
+  uploadedSupportAttachments      SupportAttachment[]
+
+  @@index([role])
+}
+
+model StudentProfile {
+  id                    String                   @id @default(cuid())
+  userId                String                   @unique
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  registrationNo        String                   @unique
+  batchId               String
+  batch                 Batch                    @relation(fields: [batchId], references: [id])
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+  semesterId            String?
+  semester              Semester?                @relation(fields: [semesterId], references: [id])
+  specializationCode    String?
+  accommodationCategory String                   @default("UNSPECIFIED")
+  verification          StudentVerification      @default(PENDING)
+  academicStatus        AcademicStatus           @default(ACTIVE)
+  academicHistory       StudentAcademicHistory[]
+  eligibility           ImmersionEligibility[]
+  registrations         ImmersionRegistration[]
+  bookingWindows        BookingWindow[]
+  bookings              StudentBooking[]
+  waitlistEntries       BookingWaitlistEntry[]
+  groupMemberships      GroupMembership[]
+  ledRoommateGroups     RoommateGroup[]          @relation("RoommateGroupLeader")
+  groupInvitations      GroupInvitation[]        @relation("GroupInvitationRecipient")
+  sentInvitations       GroupInvitation[]        @relation("GroupInvitationSender")
+  groupProposals        GroupBookingProposal[]
+  groupConsents         GroupBookingConsent[]
+  proposedAssignments   ProposedBedAssignment[]
+  phaseEligibility      PhaseEligibility[]
+  phaseRegistrations    PhaseRegistration[]
+  keyCustodies          KeyCustody[]
+  assistanceCases       AssistanceCase[]
+  supportTickets        SupportTicket[]
+  roomInvitationsSent   RoomInvitation[] @relation("RoomInvitationInviter")
+  roomInvitationsFor    RoomInvitation[] @relation("RoomInvitationIntended")
+  roomInvitationsReceived RoomInvitation[] @relation("RoomInvitationRecipient")
+  roomChangeRequests     RoomChangeRequest[]
+  swapsInitiated         RoomSwapRequest[] @relation("RoomSwapInitiator")
+  swapsReceived          RoomSwapRequest[] @relation("RoomSwapRecipient")
+  roommatePreference     RoommatePreference?
+  roommateConnectionsAsLeft  RoommateConnection[] @relation("RoommateConnectionLeft")
+  roommateConnectionsAsRight RoommateConnection[] @relation("RoommateConnectionRight")
+  roommateRequestsCreated   RoommateConnection[] @relation("RoommateConnectionRequester")
+  roommateRequestsResponded RoommateConnection[] @relation("RoommateConnectionResponder")
+  roommateConnectionActions RoommateConnectionHistory[]
+  roommateBlocksGiven    RoommateBlock[] @relation("RoommateBlocker")
+  roommateBlocksReceived RoommateBlock[] @relation("RoommateBlocked")
+  roommateReportsGiven   RoommateReport[] @relation("RoommateReportReporter")
+  roommateReportsAgainst RoommateReport[] @relation("RoommateReportSubject")
+  stayFeedback           StayFeedback[]
+
+  @@index([batchId])
+  @@index([semesterId])
+  @@index([batchId, semesterId, verification])
+  @@index([verification, academicStatus, accommodationCategory])
+}
+
+model StaffProfile {
+  id                     String                   @id @default(cuid())
+  userId                 String                   @unique
+  user                   User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title                  String
+  hostelId               String?
+  hostel                 Hostel?                  @relation(fields: [hostelId], references: [id], onDelete: SetNull)
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+  counterAssignments     CounterStaffAssignment[]
+  admissions             PhysicalAdmission[]
+  readinessApprovals     RoomReadiness[]
+  issuedKeys             KeyCustody[]
+  checkoutRecords        CheckoutRecord[]
+  keyReturns             KeyReturnEvent[]
+  housekeepingAssigned   HousekeepingTask[]       @relation("HousekeepingAssignee")
+  conditionReports       RoomConditionReport[]
+  assignedAssistance     AssistanceCase[]
+  assignedSupportTickets SupportTicket[]
+  departmentId           String?
+  department             MaintenanceDepartment?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  assignedMaintenanceTasks MaintenanceTask[]
+
+  @@index([hostelId])
+}
+
+model Institute {
+  id             String          @id @default(cuid())
+  code           String          @unique
+  name           String
+  isDemo         Boolean         @default(false)
+  programmes     Programme[]
+  hostels        Hostel[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  timezone       String          @default("Asia/Kolkata")
+  archivedAt     DateTime?
+  academicYears  AcademicYear[]
+  cohorts        Cohort[]
+  studentImports StudentImport[]
+  maintenanceDepartments MaintenanceDepartment[]
+  stayFeedback         StayFeedback[]
+}
+
+model Programme {
+  id              String                   @id @default(cuid())
+  instituteId     String
+  institute       Institute                @relation(fields: [instituteId], references: [id])
+  code            String
+  name            String
+  batches         Batch[]
+  events          ImmersionEvent[]
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  archivedAt      DateTime?
+  semesters       Semester[]
+  academicHistory StudentAcademicHistory[]
+
+  @@unique([instituteId, code])
+}
+
+model Batch {
+  id               String                   @id @default(cuid())
+  programmeId      String
+  programme        Programme                @relation(fields: [programmeId], references: [id])
+  name             String
+  students         StudentProfile[]
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+  archivedAt       DateTime?
+  cohortId         String?
+  cohort           Cohort?                  @relation(fields: [cohortId], references: [id])
+  immersionBatches ImmersionBatch[]
+  bookingWindows   BookingWindow[]
+  announcements    Announcement[]
+  academicHistory  StudentAcademicHistory[]
+
+  @@unique([programmeId, name])
+  @@index([cohortId])
+}
+
+model Hostel {
+  id                     String                  @id @default(cuid())
+  instituteId            String
+  institute              Institute               @relation(fields: [instituteId], references: [id])
+  name                   String
+  audience               String
+  isDemo                 Boolean                 @default(false)
+  blocks                 HostelBlock[]
+  floors                 Floor[]
+  staff                  StaffProfile[]
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  code                   String
+  description            String                  @default("")
+  location               String                  @default("")
+  coverImage             String?
+  facilities             String[]                @default([])
+  contact                String?
+  status                 InventoryStatus         @default(ACTIVE)
+  maintenance            Maintenance[]
+  operations             InventoryOperation[]
+  counters               CheckInCounter[]
+  arrivalSlots           ArrivalSlot[]
+  keyAssets              KeyAsset[]
+  checkoutRecords        CheckoutRecord[]
+  departureSlots         DepartureSlot[]
+  housekeepingTasks      HousekeepingTask[]
+  conditionReports       RoomConditionReport[]
+  assistanceCases        AssistanceCase[]
+  supportTickets         SupportTicket[]
+  stayFeedback           StayFeedback[]
+  housekeepingChecklists HousekeepingChecklist[]
+
+  @@unique([instituteId, name])
+  @@unique([instituteId, code])
+  @@index([instituteId, status])
+}
+
+model HostelBlock {
+  id          String          @id @default(cuid())
+  hostelId    String
+  hostel      Hostel          @relation(fields: [hostelId], references: [id])
+  name        String
+  floors      Floor[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  code        String
+  status      InventoryStatus @default(ACTIVE)
+  maintenance Maintenance[]
+
+  @@unique([hostelId, name])
+  @@unique([hostelId, id])
+  @@unique([hostelId, code])
+}
+
+model Floor {
+  id          String          @id @default(cuid())
+  hostelId    String
+  hostel      Hostel          @relation(fields: [hostelId], references: [id])
+  blockId     String?
+  block       HostelBlock?    @relation(fields: [hostelId, blockId], references: [hostelId, id])
+  level       Int
+  rooms       Room[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  label       String
+  status      InventoryStatus @default(ACTIVE)
+  maintenance Maintenance[]
+
+  @@unique([hostelId, blockId, level])
+  @@unique([hostelId, blockId, label])
+  @@index([blockId])
+}
+
+model Room {
+  id                String                @id @default(cuid())
+  floorId           String
+  floor             Floor                 @relation(fields: [floorId], references: [id])
+  number            String
+  wing              String?
+  capacity          Int
+  beds              Bed[]
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  type              String                @default("Standard")
+  facilities        String[]              @default([])
+  accessibility     String[]              @default([])
+  photos            String[]              @default([])
+  notes             String?
+  status            InventoryStatus       @default(ACTIVE)
+  maintenance       Maintenance[]
+  readiness         RoomReadiness[]
+  keyAssets         KeyAsset[]
+  housekeepingTasks HousekeepingTask[]
+  conditionReports  RoomConditionReport[]
+  roommateInvitations RoomInvitation[]
+
+  @@unique([floorId, number])
+  @@index([floorId, status])
+}
+
+model Bed {
+  id                         String                   @id @default(cuid())
+  roomId                     String
+  room                       Room                     @relation(fields: [roomId], references: [id])
+  label                      String
+  createdAt                  DateTime                 @default(now())
+  updatedAt                  DateTime                 @updatedAt
+  status                     BedStatus                @default(ACTIVE)
+  notes                      String?
+  protections                InventoryProtection[]
+  maintenance                Maintenance[]
+  immersionAllocations       ImmersionBedAllocation[]
+  phaseAllocations           PhaseBedAllocation[]
+  administrativeReservations BedReservation[]
+  studentBookings            StudentBooking[]
+  waitlistOffers             WaitlistOffer[]
+  proposedRoomChanges        RoomChangeRequest[] @relation("RoomChangeProposedBed")
+  proposedAssignments        ProposedBedAssignment[]
+  readiness                  RoomReadiness[]
+  keyAssets                  KeyAsset[]
+  physicalAdmissions         PhysicalAdmission[]
+  checkoutRecords            CheckoutRecord[]
+  housekeepingTasks          HousekeepingTask[]
+  conditionReports           RoomConditionReport[]
+
+  @@unique([roomId, label])
+  @@index([roomId, status])
+}
+
+model ImmersionEvent {
+  id                   String                   @id @default(cuid())
+  programmeId          String
+  programme            Programme                @relation(fields: [programmeId], references: [id])
+  name                 String
+  location             String
+  startsAt             DateTime
+  endsAt               DateTime
+  isDemo               Boolean                  @default(false)
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+  managed              Boolean                  @default(false)
+  status               ImmersionStatus          @default(DRAFT)
+  description          String                   @default("")
+  academicSessionId    String?
+  academicSession      AcademicSession?         @relation(fields: [academicSessionId], references: [id])
+  semesterId           String?
+  semester             Semester?                @relation(fields: [semesterId], references: [id])
+  timezone             String                   @default("Asia/Kolkata")
+  accommodationStart   DateTime?
+  accommodationEnd     DateTime?
+  registrationDeadline DateTime?
+  bookingOpen          DateTime?
+  bookingClose         DateTime?
+  checkInOpen          DateTime?
+  checkInClose         DateTime?
+  instructions         String                   @default("")
+  emergencyContact     String                   @default("")
+  expectedAttendance   Int                      @default(0)
+  releasedAt           DateTime?
+  draft                Json?
+  createdById          String?
+  createdBy            User?                    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  batches              ImmersionBatch[]
+  eligibility          ImmersionEligibility[]
+  registrations        ImmersionRegistration[]
+  allocations          ImmersionBedAllocation[]
+  policy               BookingPolicy?
+  windows              BookingWindow[]
+  announcements        Announcement[]
+  notifications        Notification[]
+  jobs                 ScheduledJob[]
+  bookings             StudentBooking[]
+  roommateInvitations  RoomInvitation[]
+  waitlistEntries      BookingWaitlistEntry[]
+  roommateGroups       RoommateGroup[]
+  groupProposals       GroupBookingProposal[]
+  phases               ImmersionPhase[]
+  supportTickets       SupportTicket[]
+
+  @@unique([programmeId, name])
+  @@index([programmeId, startsAt])
+  @@index([managed, status, startsAt])
+  @@index([academicSessionId])
+  @@index([semesterId])
+}
+
+enum TurnoverState {
+  CHECKOUT_PENDING
+  VACATED
+  CLEANING_REQUIRED
+  CLEANING_IN_PROGRESS
+  INSPECTION_PENDING
+  READY
+  MAINTENANCE_REQUIRED
+  BLOCKED
+}
+
+enum CheckoutRequestStatus {
+  REQUESTED
+  UNDER_REVIEW
+  VERIFICATION_PENDING
+  ASSISTANCE_REQUIRED
+  COMPLETED
+  WITHDRAWN
+}
+
+enum LateDepartureStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum KeyReturnCondition {
+  GOOD
+  DAMAGED
+  MISSING
+  LOST
+}
+
+enum HousekeepingStatus {
+  PENDING
+  ASSIGNED
+  IN_PROGRESS
+  PAUSED
+  SUBMITTED
+  INSPECTION_FAILED
+  COMPLETED
+  BLOCKED
+}
+
+enum DigitalPassStatus {
+  ISSUED
+  ACTIVE
+  REVOKED
+  SUPERSEDED
+  EXPIRED
+}
+
+enum ArrivalCounterStatus {
+  ACTIVE
+  PAUSED
+  CLOSED
+  TEMPORARILY_UNAVAILABLE
+}
+
+enum ArrivalSlotStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+}
+
+enum AdmissionState {
+  EXPECTED
+  ARRIVED
+  VERIFICATION_PENDING
+  VERIFIED
+  ASSISTANCE_REQUIRED
+  CHECKED_IN
+  REVERSED
+  CHECKED_OUT
+}
+
+enum IdentityVerificationOutcome {
+  VERIFIED
+  FAILED
+  EXCEPTION
+}
+
+enum RoomReadinessStatus {
+  UNKNOWN
+  NOT_READY
+  READY
+  BLOCKED
+}
+
+enum KeyAssetStatus {
+  AVAILABLE
+  ISSUED
+  LOST
+  DAMAGED
+  RETIRED
+}
+
+enum AssistanceStatus {
+  OPEN
+  IN_PROGRESS
+  ESCALATED
+  RESOLVED
+  CLOSED
+}
+
+model ImmersionPhase {
+  id                        String                 @id @default(cuid())
+  eventId                   String
+  event                     ImmersionEvent         @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  name                      String
+  number                    Int
+  description               String                 @default("")
+  status                    ImmersionStatus        @default(DRAFT)
+  accommodationStart        DateTime               @db.Timestamptz(3)
+  accommodationEnd          DateTime               @db.Timestamptz(3)
+  bookingOpen               DateTime?              @db.Timestamptz(3)
+  bookingClose              DateTime?              @db.Timestamptz(3)
+  groupOpen                 DateTime?              @db.Timestamptz(3)
+  groupClose                DateTime?              @db.Timestamptz(3)
+  registrationOpen          DateTime?              @db.Timestamptz(3)
+  registrationDeadline      DateTime?              @db.Timestamptz(3)
+  checkInOpen               DateTime?              @db.Timestamptz(3)
+  checkInClose              DateTime?              @db.Timestamptz(3)
+  checkoutDeadline          DateTime?              @db.Timestamptz(3)
+  arrivalSchedulingDeadline DateTime?              @db.Timestamptz(3)
+  turnoverBufferMinutes     Int                    @default(0)
+  instructions              String                 @default("")
+  rules                     Json                   @default("[]")
+  policy                    Json                   @default("{}")
+  createdAt                 DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime               @updatedAt @db.Timestamptz(3)
+  publishedAt               DateTime?              @db.Timestamptz(3)
+  archivedAt                DateTime?              @db.Timestamptz(3)
+  eligibility               PhaseEligibility[]
+  registrations             PhaseRegistration[]
+  allocations               PhaseBedAllocation[]
+  bookings                  StudentBooking[]
+  roommateInvitations       RoomInvitation[]
+  groups                    RoommateGroup[]
+  waitlistEntries           BookingWaitlistEntry[]
+  waitlistOffers            WaitlistOffer[]
+  roomChangeRequests        RoomChangeRequest[]
+  roomSwapRequests          RoomSwapRequest[]
+  turnoverFrom              TurnoverPlan[]         @relation("TurnoverFrom")
+  turnoverTo                TurnoverPlan[]         @relation("TurnoverTo")
+  departureSlots            DepartureSlot[]
+  checkoutRequests          CheckoutRequest[]
+  checkoutRecords           CheckoutRecord[]
+  lateDepartures            LateDepartureRequest[]
+  housekeepingTasks         HousekeepingTask[]
+  conditionReports          RoomConditionReport[]
+  counters                  CheckInCounter[]
+  arrivalSlots              ArrivalSlot[]
+  readiness                 RoomReadiness[]
+  assistanceCases           AssistanceCase[]
+  supportTickets            SupportTicket[]
+  roommateConnections       RoommateConnection[]
+  stayFeedback              StayFeedback[]
+
+  @@unique([eventId, number])
+  @@unique([eventId, name])
+  @@index([eventId, status, accommodationStart])
+  @@index([status, bookingOpen, bookingClose])
+}
+
+model PhaseEligibility {
+  phaseId     String
+  phase       ImmersionPhase    @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  studentId   String
+  student     StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  state       EligibilityStatus
+  reason      String
+  manual      Boolean           @default(false)
+  snapshot    Json
+  evaluatedAt DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@id([phaseId, studentId])
+  @@index([phaseId, state])
+  @@index([studentId, state])
+}
+
+model PhaseRegistration {
+  phaseId       String
+  phase         ImmersionPhase   @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  studentId     String
+  student       StudentProfile   @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  attendance    AttendanceStatus @default(UNDECIDED)
+  accommodation Boolean          @default(false)
+  arrival       DateTime?        @db.Timestamptz(3)
+  departure     DateTime?        @db.Timestamptz(3)
+  request       String?
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@id([phaseId, studentId])
+  @@index([phaseId, attendance, accommodation])
+}
+
+model PhaseBedAllocation {
+  id        String         @id @default(cuid())
+  phaseId   String
+  phase     ImmersionPhase @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  bedId     String
+  bed       Bed            @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  category  String
+  pool      InventoryPool  @default(GENERAL)
+  active    Boolean        @default(true)
+  startsAt  DateTime       @db.Timestamptz(3)
+  endsAt    DateTime       @db.Timestamptz(3)
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@unique([phaseId, bedId])
+  @@index([phaseId, active, pool, category])
+  @@index([bedId, active])
+}
+
+model TurnoverPlan {
+  id          String         @id @default(cuid())
+  fromPhaseId String
+  fromPhase   ImmersionPhase @relation("TurnoverFrom", fields: [fromPhaseId], references: [id], onDelete: Restrict)
+  toPhaseId   String
+  toPhase     ImmersionPhase @relation("TurnoverTo", fields: [toPhaseId], references: [id], onDelete: Restrict)
+  startsAt    DateTime       @db.Timestamptz(3)
+  endsAt      DateTime       @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+  tasks       TurnoverTask[]
+
+  @@unique([fromPhaseId, toPhaseId])
+  @@index([startsAt, endsAt])
+}
+
+model TurnoverTask {
+  id               String            @id @default(cuid())
+  planId           String
+  plan             TurnoverPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  roomId           String?
+  bedId            String?
+  state            TurnoverState     @default(CHECKOUT_PENDING)
+  reason           String?
+  updatedById      String?
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  housekeepingTask HousekeepingTask?
+
+  @@unique([planId, bedId])
+  @@index([planId, state])
+  @@index([roomId, state])
+}
+
+model DepartureSlot {
+  id           String            @id @default(cuid())
+  phaseId      String
+  phase        ImmersionPhase    @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  counterId    String
+  counter      CheckInCounter    @relation(fields: [counterId], references: [id], onDelete: Restrict)
+  hostelId     String
+  hostel       Hostel            @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  startsAt     DateTime          @db.Timestamptz(3)
+  endsAt       DateTime          @db.Timestamptz(3)
+  capacity     Int
+  active       Boolean           @default(true)
+  instructions String            @default("")
+  requests     CheckoutRequest[]
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([phaseId, hostelId, startsAt, active])
+}
+
+model CheckoutRequest {
+  id               String                @id @default(cuid())
+  bookingId        String                @unique
+  booking          StudentBooking        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  phaseId          String
+  phase            ImmersionPhase        @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  slotId           String?
+  slot             DepartureSlot?        @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  status           CheckoutRequestStatus @default(REQUESTED)
+  plannedDeparture DateTime              @db.Timestamptz(3)
+  acknowledgedAt   DateTime              @db.Timestamptz(3)
+  notes            String?               @db.VarChar(1000)
+  createdAt        DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@index([phaseId, status, plannedDeparture])
+}
+
+model LateDepartureRequest {
+  id                 String              @id @default(cuid())
+  bookingId          String
+  booking            StudentBooking      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  phaseId            String
+  phase              ImmersionPhase      @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  requestedDeparture DateTime            @db.Timestamptz(3)
+  reason             String              @db.VarChar(1000)
+  status             LateDepartureStatus @default(PENDING)
+  idempotencyKey     String              @unique
+  reviewedById       String?
+  reviewedBy         User?               @relation("LateDepartureReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  decisionReason     String?             @db.VarChar(1000)
+  reviewedAt         DateTime?           @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@index([status, requestedDeparture])
+  @@index([bookingId, status, createdAt])
+}
+
+model CheckoutRecord {
+  id                String            @id @default(cuid())
+  bookingId         String            @unique
+  booking           StudentBooking    @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  phaseId           String
+  phase             ImmersionPhase    @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  admissionId       String            @unique
+  admission         PhysicalAdmission @relation(fields: [admissionId], references: [id], onDelete: Restrict)
+  hostelId          String
+  hostel            Hostel            @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  bedId             String
+  bed               Bed               @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  staffId           String
+  staff             StaffProfile      @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  counterId         String
+  counter           CheckInCounter    @relation(fields: [counterId], references: [id], onDelete: Restrict)
+  idempotencyKey    String            @unique
+  departureAt       DateTime          @db.Timestamptz(3)
+  exceptionalReason String?
+  unresolvedKeys    Boolean           @default(false)
+  notes             String?           @db.VarChar(1000)
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([hostelId, departureAt])
+  @@index([phaseId, departureAt])
+}
+
+model KeyReturnEvent {
+  id             String             @id @default(cuid())
+  custodyId      String             @unique
+  custody        KeyCustody         @relation(fields: [custodyId], references: [id], onDelete: Restrict)
+  staffId        String
+  staff          StaffProfile       @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  counterId      String
+  counter        CheckInCounter     @relation(fields: [counterId], references: [id], onDelete: Restrict)
+  condition      KeyReturnCondition
+  returnedAt     DateTime           @db.Timestamptz(3)
+  idempotencyKey String             @unique
+  notes          String?            @db.VarChar(1000)
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@index([returnedAt, condition])
+}
+
+model HousekeepingTask {
+  id                String             @id @default(cuid())
+  phaseId           String
+  phase             ImmersionPhase     @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  hostelId          String
+  hostel            Hostel             @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  roomId            String?
+  room              Room?              @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  bedId             String?
+  bed               Bed?               @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  turnoverTaskId    String?            @unique
+  turnoverTask      TurnoverTask?      @relation(fields: [turnoverTaskId], references: [id], onDelete: Restrict)
+  status            HousekeepingStatus @default(PENDING)
+  checklist         Json               @default("[]")
+  requiredChecklist Json               @default("[]")
+  assignedToId      String?
+  assignedTo        StaffProfile?      @relation("HousekeepingAssignee", fields: [assignedToId], references: [id], onDelete: Restrict)
+  dueAt             DateTime?          @db.Timestamptz(3)
+  startedAt         DateTime?          @db.Timestamptz(3)
+  completedAt       DateTime?          @db.Timestamptz(3)
+  issue             String?            @db.VarChar(1000)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
+
+  @@index([hostelId, status, dueAt])
+  @@index([phaseId, roomId, bedId, status])
+}
+
+model HousekeepingChecklist {
+  id          String   @id @default(cuid())
+  hostelId    String
+  hostel      Hostel   @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  roomType    String?  @db.VarChar(80)
+  items       String[]
+  active      Boolean  @default(true)
+  updatedById String
+  updatedBy   User     @relation(fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([hostelId, roomType, active])
+}
+
+model RoomConditionReport {
+  id           String         @id @default(cuid())
+  hostelId     String
+  hostel       Hostel         @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  phaseId      String
+  phase        ImmersionPhase @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  roomId       String?
+  room         Room?          @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  bedId        String?
+  bed          Bed?           @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  reportedById String
+  reportedBy   StaffProfile   @relation(fields: [reportedById], references: [id], onDelete: Restrict)
+  category     String         @db.VarChar(80)
+  severity     Int            @default(2)
+  description  String         @db.VarChar(2000)
+  resolvedAt   DateTime?      @db.Timestamptz(3)
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([phaseId, severity, resolvedAt])
+  @@index([roomId, createdAt])
+}
+
+model DigitalAllotmentPass {
+  id         String              @id @default(cuid())
+  bookingId  String
+  booking    StudentBooking      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  version    Int
+  tokenHash  String              @unique
+  status     DigitalPassStatus   @default(ISSUED)
+  issuedAt   DateTime            @default(now()) @db.Timestamptz(3)
+  expiresAt  DateTime?           @db.Timestamptz(3)
+  revokedAt  DateTime?           @db.Timestamptz(3)
+  reason     String?
+  admissions PhysicalAdmission[]
+  createdAt  DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@unique([bookingId, version])
+  @@index([bookingId, status, issuedAt])
+}
+
+model CheckInCounter {
+  id              String                   @id @default(cuid())
+  code            String                   @unique
+  name            String
+  hostelId        String?
+  hostel          Hostel?                  @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  phaseId         String?
+  phase           ImmersionPhase?          @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  location        String?
+  status          ArrivalCounterStatus     @default(ACTIVE)
+  opensAt         String?
+  closesAt        String?
+  capacityPerHour Int                      @default(12)
+  instructions    String                   @default("")
+  assignments     CounterStaffAssignment[]
+  slots           ArrivalSlot[]
+  admissions      PhysicalAdmission[]
+  departureSlots  DepartureSlot[]
+  checkoutRecords CheckoutRecord[]
+  keyReturns      KeyReturnEvent[]
+  keyCustodies    KeyCustody[]
+  createdAt       DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime                 @updatedAt @db.Timestamptz(3)
+
+  @@index([hostelId, phaseId, status])
+}
+
+model CounterStaffAssignment {
+  counterId           String
+  counter             CheckInCounter @relation(fields: [counterId], references: [id], onDelete: Restrict)
+  staffId             String
+  staff               StaffProfile   @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  canVerify           Boolean        @default(true)
+  canCheckIn          Boolean        @default(true)
+  canIssueKeys        Boolean        @default(false)
+  canConfirmReadiness Boolean        @default(false)
+  assignedAt          DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@id([counterId, staffId])
+  @@index([staffId])
+}
+
+model ArrivalSlot {
+  id           String                   @id @default(cuid())
+  phaseId      String
+  phase        ImmersionPhase           @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  hostelId     String?
+  hostel       Hostel?                  @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  counterId    String?
+  counter      CheckInCounter?          @relation(fields: [counterId], references: [id], onDelete: Restrict)
+  startsAt     DateTime                 @db.Timestamptz(3)
+  endsAt       DateTime                 @db.Timestamptz(3)
+  capacity     Int
+  status       ArrivalSlotStatus        @default(ACTIVE)
+  category     String?
+  notes        String?
+  reservations ArrivalSlotReservation[]
+  createdAt    DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime                 @updatedAt @db.Timestamptz(3)
+
+  @@index([phaseId, status, startsAt])
+  @@index([counterId, startsAt, endsAt])
+  @@index([hostelId, startsAt])
+}
+
+model ArrivalSlotReservation {
+  id           String         @id @default(cuid())
+  slotId       String
+  slot         ArrivalSlot    @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  bookingId    String
+  booking      StudentBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  reservedAt   DateTime       @default(now()) @db.Timestamptz(3)
+  cancelledAt  DateTime?      @db.Timestamptz(3)
+  arrivalDelay ArrivalDelay?
+
+  @@index([slotId, cancelledAt])
+  @@index([bookingId, cancelledAt])
+}
+
+model ArrivalDelay {
+  id                  String                 @id @default(cuid())
+  slotReservationId   String                 @unique
+  slotReservation     ArrivalSlotReservation @relation(fields: [slotReservationId], references: [id], onDelete: Restrict)
+  estimatedArrival    DateTime               @db.Timestamptz(3)
+  message             String                 @default("")
+  assistanceRequested Boolean                @default(false)
+  reviewedAt          DateTime?              @db.Timestamptz(3)
+  reviewedById        String?
+  createdAt           DateTime               @default(now()) @db.Timestamptz(3)
+
+  @@index([estimatedArrival, reviewedAt])
+}
+
+model PhysicalAdmission {
+  id                  String                      @id @default(cuid())
+  bookingId           String                      @unique
+  booking             StudentBooking              @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  bedId               String
+  bed                 Bed                         @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  passId              String?
+  pass                DigitalAllotmentPass?       @relation(fields: [passId], references: [id], onDelete: Restrict)
+  counterId           String
+  counter             CheckInCounter              @relation(fields: [counterId], references: [id], onDelete: Restrict)
+  staffId             String
+  staff               StaffProfile                @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  state               AdmissionState              @default(VERIFICATION_PENDING)
+  verificationMethod  String
+  verificationOutcome IdentityVerificationOutcome
+  verifiedAt          DateTime                    @db.Timestamptz(3)
+  checkedInAt         DateTime?                   @db.Timestamptz(3)
+  idempotencyKey      String                      @unique
+  actualArrival       DateTime                    @default(now()) @db.Timestamptz(3)
+  notes               String?
+  keyCustodies        KeyCustody[]
+  checkout            CheckoutRecord?
+  createdAt           DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime                    @updatedAt @db.Timestamptz(3)
+
+  @@index([counterId, state, actualArrival])
+  @@index([staffId, actualArrival])
+}
+
+model RoomReadiness {
+  id            String              @id @default(cuid())
+  roomId        String?
+  room          Room?               @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  bedId         String?
+  bed           Bed?                @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  phaseId       String
+  phase         ImmersionPhase      @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  status        RoomReadinessStatus @default(UNKNOWN)
+  reason        String
+  confirmedById String
+  confirmedBy   StaffProfile        @relation(fields: [confirmedById], references: [id], onDelete: Restrict)
+  confirmedAt   DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@index([phaseId, status])
+  @@index([roomId, phaseId, confirmedAt])
+  @@index([bedId, phaseId, confirmedAt])
+}
+
+model KeyAsset {
+  id        String         @id @default(cuid())
+  code      String         @unique
+  label     String
+  hostelId  String
+  hostel    Hostel         @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  roomId    String
+  room      Room           @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  bedId     String?
+  bed       Bed?           @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  status    KeyAssetStatus @default(AVAILABLE)
+  shared    Boolean        @default(false)
+  custodies KeyCustody[]
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@index([hostelId, roomId, status])
+}
+
+model KeyCustody {
+  id             String            @id @default(cuid())
+  keyAssetId     String
+  keyAsset       KeyAsset          @relation(fields: [keyAssetId], references: [id], onDelete: Restrict)
+  bookingId      String
+  booking        StudentBooking    @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  admissionId    String
+  admission      PhysicalAdmission @relation(fields: [admissionId], references: [id], onDelete: Restrict)
+  studentId      String
+  student        StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  issuedById     String
+  issuedBy       StaffProfile      @relation(fields: [issuedById], references: [id], onDelete: Restrict)
+  counterId      String
+  counter        CheckInCounter    @relation(fields: [counterId], references: [id], onDelete: Restrict)
+  idempotencyKey String?           @unique
+  acknowledgedAt DateTime          @db.Timestamptz(3)
+  issuedAt       DateTime          @default(now()) @db.Timestamptz(3)
+  returnedAt     DateTime?         @db.Timestamptz(3)
+  notes          String?
+  returnEvent    KeyReturnEvent?
+
+  @@index([keyAssetId, returnedAt])
+  @@index([bookingId, returnedAt])
+}
+
+model AssistanceCase {
+  id              String           @id @default(cuid())
+  caseNumber      String           @unique
+  studentId       String?
+  student         StudentProfile?  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  bookingId       String?
+  booking         StudentBooking?  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  phaseId         String?
+  phase           ImmersionPhase?  @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  hostelId        String?
+  hostel          Hostel?          @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  category        String
+  priority        Int              @default(2)
+  status          AssistanceStatus @default(OPEN)
+  summary         String
+  notes           String           @default("")
+  assignedStaffId String?
+  assignedStaff   StaffProfile?    @relation(fields: [assignedStaffId], references: [id], onDelete: Restrict)
+  resolvedAt      DateTime?        @db.Timestamptz(3)
+  resolvedById    String?
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([status, priority, createdAt])
+  @@index([hostelId, phaseId, status])
+}
+
+enum SupportTicketStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  WAITING_FOR_STUDENT
+  ESCALATED
+  RESOLVED
+  CLOSED
+  REOPENED
+}
+
+enum MaintenanceTaskStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  WAITING_FOR_STUDENT
+  ESCALATED
+  RESOLVED
+  CANCELLED
+}
+
+model MaintenanceDepartment {
+  id          String          @id @default(cuid())
+  instituteId String
+  institute   Institute       @relation(fields: [instituteId], references: [id], onDelete: Restrict)
+  code        String
+  name        String
+  categories  String[]        @default([])
+  active      Boolean         @default(true)
+  staff       StaffProfile[]
+  tickets     SupportTicket[]
+  tasks       MaintenanceTask[]
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([instituteId, code])
+  @@index([instituteId, active])
+}
+
+model SupportTicket {
+  id              String                 @id @default(cuid())
+  reference       String                 @unique
+  studentId       String
+  student         StudentProfile         @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  bookingId       String?
+  booking         StudentBooking?        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  eventId         String?
+  event           ImmersionEvent?        @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  phaseId         String?
+  phase           ImmersionPhase?        @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  hostelId        String?
+  hostel          Hostel?                @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  category        String
+  subject         String
+  priority        Int                    @default(2)
+  studentRequestedPriority Int?
+  issueLocationType String?              @db.VarChar(30)
+  issueLocationDescription String?        @db.VarChar(240)
+  issueHostelName String?                @db.VarChar(120)
+  issueBlockName String?                 @db.VarChar(120)
+  issueFloorLabel String?                @db.VarChar(80)
+  issueRoomNumber String?                @db.VarChar(80)
+  issueBedLabel String?                  @db.VarChar(80)
+  issueAdmissionState String?            @db.VarChar(40)
+  departmentId String?
+  department   MaintenanceDepartment?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  status          SupportTicketStatus    @default(OPEN)
+  assignedStaffId String?
+  assignedStaff   StaffProfile?          @relation(fields: [assignedStaffId], references: [id], onDelete: Restrict)
+  confidential    Boolean                @default(false)
+  firstResponseAt DateTime?              @db.Timestamptz(3)
+  resolvedAt      DateTime?              @db.Timestamptz(3)
+  closedAt        DateTime?              @db.Timestamptz(3)
+  createdAt       DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime               @updatedAt @db.Timestamptz(3)
+  messages        SupportMessage[]
+  history         SupportTicketHistory[]
+  attachments     SupportAttachment[]
+  maintenanceTask MaintenanceTask?
+
+  @@index([studentId, status, createdAt])
+  @@index([hostelId, phaseId, status, priority])
+  @@index([assignedStaffId, status, priority, createdAt])
+  @@index([status, createdAt])
+}
+
+model SupportMessage {
+  id        String        @id @default(cuid())
+  ticketId  String
+  ticket    SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  authorId  String
+  author    User          @relation("SupportMessageAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  body      String
+  internal  Boolean       @default(false)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([ticketId, internal, createdAt])
+}
+
+model SupportAttachment {
+  id           String        @id @default(cuid())
+  ticketId     String
+  ticket       SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  uploadedById String
+  uploadedBy   User          @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  storageKey   String        @unique
+  mediaType    String        @db.VarChar(40)
+  byteSize     Int
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([ticketId, createdAt])
+}
+
+model MaintenanceTask {
+  id              String                @id @default(cuid())
+  ticketId        String                @unique
+  ticket          SupportTicket         @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  departmentId    String?
+  department      MaintenanceDepartment? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  assignedStaffId String?
+  assignedStaff   StaffProfile?         @relation(fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  status          MaintenanceTaskStatus @default(OPEN)
+  priority        Int                   @default(2)
+  dueAt           DateTime?             @db.Timestamptz(3)
+  startedAt       DateTime?             @db.Timestamptz(3)
+  resolvedAt      DateTime?             @db.Timestamptz(3)
+  createdAt       DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@index([departmentId, status, priority, createdAt])
+  @@index([assignedStaffId, status, dueAt])
+}
+
+model SupportTicketHistory {
+  id        String               @id @default(cuid())
+  ticketId  String
+  ticket    SupportTicket        @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  actorId   String?
+  actor     User?                @relation("SupportHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+  from      SupportTicketStatus?
+  to        SupportTicketStatus
+  note      String?
+  createdAt DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@index([ticketId, createdAt])
+}
+
+model AuditLog {
+  id                String   @id @default(cuid())
+  actorId           String?
+  actor             User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action            String
+  createdAt         DateTime @default(now())
+  inventoryHostelId String?
+  targetType        String?
+  targetId          String?
+  detail            Json?
+  immersionId       String?
+
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+  @@index([inventoryHostelId, createdAt, id])
+  @@index([immersionId, createdAt, id])
+}
+
+model RefreshSession {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+enum InventoryStatus {
+  ACTIVE
+  TEMPORARILY_CLOSED
+  MAINTENANCE
+  BLOCKED
+  ARCHIVED
+}
+
+enum BedStatus {
+  ACTIVE
+  MAINTENANCE
+  BLOCKED
+  RETIRED
+}
+
+enum InventoryKind {
+  HOSTEL
+  BLOCK
+  FLOOR
+  ROOM
+  BED
+}
+
+enum OperationKind {
+  GENERATE
+  IMPORT
+}
+
+model InventoryProtection {
+  id         String    @id @default(cuid())
+  bedId      String
+  bed        Bed       @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  reference  String
+  createdAt  DateTime  @default(now())
+  releasedAt DateTime?
+
+  @@unique([bedId, reference])
+  @@index([bedId, releasedAt])
+}
+
+model Maintenance {
+  id          String          @id @default(cuid())
+  kind        InventoryKind
+  targetId    String
+  hostelId    String
+  hostel      Hostel          @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  blockId     String?
+  block       HostelBlock?    @relation(fields: [blockId], references: [id], onDelete: Restrict)
+  floorId     String?
+  floor       Floor?          @relation(fields: [floorId], references: [id], onDelete: Restrict)
+  roomId      String?
+  room        Room?           @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  bedId       String?
+  bed         Bed?            @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  state       InventoryStatus
+  reason      String
+  startsAt    DateTime
+  endsAt      DateTime?
+  cancelledAt DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([kind, targetId, startsAt])
+  @@index([hostelId, startsAt, id])
+  @@index([blockId])
+  @@index([floorId])
+  @@index([roomId])
+  @@index([bedId])
+}
+
+model InventoryOperation {
+  id        String        @id @default(cuid())
+  actorId   String
+  actor     User          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  hostelId  String?
+  hostel    Hostel?       @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  kind      OperationKind
+  key       String
+  inputHash String
+  summary   Json
+  createdAt DateTime      @default(now())
+
+  @@unique([actorId, kind, key])
+  @@index([kind, createdAt, id])
+}
+
+enum ImmersionStatus {
+  DRAFT
+  PUBLISHED
+  BOOKING_OPEN
+  BOOKING_CLOSED
+  CHECK_IN_OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  ARCHIVED
+}
+
+enum StudentVerification {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum AcademicStatus {
+  ACTIVE
+  INACTIVE
+  GRADUATED
+  WITHDRAWN
+}
+
+enum EligibilityStatus {
+  ELIGIBLE
+  INELIGIBLE
+  PENDING_VERIFICATION
+  MANUALLY_APPROVED
+  EXCLUDED
+}
+
+enum AttendanceStatus {
+  ATTENDING
+  NOT_ATTENDING
+  UNDECIDED
+}
+
+enum InventoryPool {
+  GENERAL
+  EMERGENCY_RESERVE
+  SPECIAL_ACCOMMODATION
+  STAFF_RESERVED
+  ADMIN_RESERVED
+}
+
+enum AllocationMode {
+  FIRST_COME
+  BATCH_PRIORITY
+  PREFERENCE
+}
+
+enum AnnouncementStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHED
+  ARCHIVED
+}
+
+model AcademicYear {
+  id          String            @id @default(cuid())
+  instituteId String
+  institute   Institute         @relation(fields: [instituteId], references: [id])
+  name        String
+  startsAt    DateTime
+  endsAt      DateTime
+  archivedAt  DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  sessions    AcademicSession[]
+
+  @@unique([instituteId, name])
+}
+
+model AcademicSession {
+  id         String           @id @default(cuid())
+  yearId     String
+  year       AcademicYear     @relation(fields: [yearId], references: [id])
+  name       String
+  startsAt   DateTime
+  endsAt     DateTime
+  archivedAt DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  immersions ImmersionEvent[]
+
+  @@unique([yearId, name])
+}
+
+model Cohort {
+  id            String    @id @default(cuid())
+  instituteId   String
+  institute     Institute @relation(fields: [instituteId], references: [id])
+  name          String
+  admissionYear Int
+  archivedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  batches       Batch[]
+
+  @@unique([instituteId, name])
+}
+
+model Semester {
+  id              String                   @id @default(cuid())
+  programmeId     String
+  programme       Programme                @relation(fields: [programmeId], references: [id])
+  name            String
+  ordinal         Int
+  archivedAt      DateTime?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  students        StudentProfile[]
+  academicHistory StudentAcademicHistory[]
+  immersions      ImmersionEvent[]
+
+  @@unique([programmeId, ordinal])
+  @@unique([programmeId, name])
+}
+
+model StudentAcademicHistory {
+  id                 String         @id @default(cuid())
+  studentId          String
+  student            StudentProfile @relation(fields: [studentId], references: [id])
+  programmeId        String
+  programme          Programme      @relation(fields: [programmeId], references: [id])
+  batchId            String
+  batch              Batch          @relation(fields: [batchId], references: [id])
+  semesterId         String?
+  semester           Semester?      @relation(fields: [semesterId], references: [id])
+  specializationCode String?
+  startedAt          DateTime       @default(now())
+  endedAt            DateTime?
+
+  @@index([studentId, startedAt])
+}
+
+model ImmersionBatch {
+  eventId String
+  event   ImmersionEvent @relation(fields: [eventId], references: [id])
+  batchId String
+  batch   Batch          @relation(fields: [batchId], references: [id])
+
+  @@id([eventId, batchId])
+  @@index([batchId])
+}
+
+model ImmersionEligibility {
+  eventId   String
+  event     ImmersionEvent    @relation(fields: [eventId], references: [id])
+  studentId String
+  student   StudentProfile    @relation(fields: [studentId], references: [id])
+  state     EligibilityStatus
+  reason    String
+  manual    Boolean           @default(false)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@id([eventId, studentId])
+  @@index([studentId, state])
+  @@index([eventId, state])
+}
+
+model ImmersionRegistration {
+  eventId       String
+  event         ImmersionEvent   @relation(fields: [eventId], references: [id])
+  studentId     String
+  student       StudentProfile   @relation(fields: [studentId], references: [id])
+  attendance    AttendanceStatus
+  accommodation Boolean          @default(false)
+  arrival       DateTime?
+  departure     DateTime?
+  request       String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@id([eventId, studentId])
+}
+
+model ImmersionBedAllocation {
+  id        String         @id @default(cuid())
+  eventId   String
+  event     ImmersionEvent @relation(fields: [eventId], references: [id])
+  bedId     String
+  bed       Bed            @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  startsAt  DateTime
+  endsAt    DateTime
+  category  String
+  pool      InventoryPool  @default(GENERAL)
+  active    Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@unique([eventId, bedId])
+  @@index([eventId, active, pool, category])
+  @@index([bedId, active])
+}
+
+model BedReservation {
+  id          String    @id @default(cuid())
+  bedId       String
+  bed         Bed       @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  startsAt    DateTime
+  endsAt      DateTime
+  reason      String
+  cancelledAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([bedId, startsAt, endsAt])
+}
+
+model BookingPolicy {
+  eventId   String         @id
+  event     ImmersionEvent @relation(fields: [eventId], references: [id])
+  mode      AllocationMode @default(FIRST_COME)
+  settings  Json
+  updatedAt DateTime       @updatedAt
+}
+
+model BookingWindow {
+  id        String          @id @default(cuid())
+  eventId   String
+  event     ImmersionEvent  @relation(fields: [eventId], references: [id])
+  batchId   String?
+  batch     Batch?          @relation(fields: [batchId], references: [id])
+  studentId String?
+  student   StudentProfile? @relation(fields: [studentId], references: [id])
+  groupKey  String?
+  reason    String?
+  startsAt  DateTime
+  endsAt    DateTime
+  createdAt DateTime        @default(now())
+
+  @@index([eventId, startsAt, endsAt])
+}
+
+enum StudentBookingStatus {
+  HOLD
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
+enum WaitlistStatus {
+  WAITING
+  OFFER_PENDING
+  OFFER_ACCEPTED
+  OFFER_DECLINED
+  OFFER_EXPIRED
+  ALLOCATED
+  CANCELLED
+  INELIGIBLE
+  CLOSED
+}
+
+enum WaitlistOfferStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  CANCELLED
+}
+
+enum RoomChangeStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  MORE_INFO_REQUIRED
+  ALTERNATIVE_PROPOSED
+  AWAITING_CONFIRMATION
+  APPROVED
+  EXECUTING
+  COMPLETED
+  REJECTED
+  CANCELLED
+  EXPIRED
+  CONFLICT_REVIEW
+}
+
+enum RoomSwapStatus {
+  CREATED
+  AWAITING_RECIPIENT_CONSENT
+  AWAITING_INITIATOR_CONSENT
+  UNDER_REVIEW
+  APPROVED
+  AWAITING_EXECUTION
+  COMPLETED
+  REJECTED
+  DECLINED
+  CANCELLED
+  EXPIRED
+  CONFLICT_REVIEW
+}
+
+enum RoommateGroupStatus {
+  FORMING
+  READY
+  BOOKING_IN_PROGRESS
+  BOOKED
+  WAITLISTED
+  REALLOCATION_REQUIRED
+  DISSOLVED
+  ARCHIVED
+}
+
+enum GroupMemberStatus {
+  ACTIVE
+  LEFT
+  REMOVED
+}
+
+enum GroupInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  REVOKED
+  CANCELLED
+}
+
+enum GroupInvitationType {
+  ROLL_NUMBER
+  CODE
+  LINK
+}
+
+enum RoomInvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+  BOOKED
+}
+
+enum RoomInvitationType {
+  LINK
+  CODE
+  ROLL_NUMBER
+}
+
+enum GroupProposalStatus {
+  DRAFT
+  AWAITING_CONSENT
+  READY_FOR_HOLD
+  HOLD_ACTIVE
+  CONFIRMED
+  EXPIRED
+  REJECTED
+  CANCELLED
+}
+
+enum GroupConsentDecision {
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+model StudentBooking {
+  id                  String                   @id @default(cuid())
+  reference           String?                  @unique
+  eventId             String
+  event               ImmersionEvent           @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  phaseId             String?
+  phase               ImmersionPhase?          @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  studentId           String
+  student             StudentProfile           @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  bedId               String
+  bed                 Bed                      @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  status              StudentBookingStatus     @default(HOLD)
+  startsAt            DateTime
+  endsAt              DateTime
+  holdExpiresAt       DateTime?
+  idempotencyKey      String
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+  cancelledAt         DateTime?
+  rulesAcknowledgedAt DateTime?
+  groupId             String?
+  group               RoommateGroup?           @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  proposalId          String?
+  proposal            GroupBookingProposal?    @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  history             StudentBookingHistory[]
+  passes              DigitalAllotmentPass[]
+  arrivalSlots        ArrivalSlotReservation[]
+  admission           PhysicalAdmission?
+  keyCustodies        KeyCustody[]
+  checkoutRequest     CheckoutRequest?
+  checkoutRecords     CheckoutRecord[]
+  lateDepartures      LateDepartureRequest[]
+  assistanceCases     AssistanceCase[]
+  supportTickets      SupportTicket[]
+  roomInvitations     RoomInvitation[]
+  waitlistOffer       WaitlistOffer?
+  roomChangeRequests  RoomChangeRequest[]
+  initiatedSwaps      RoomSwapRequest[] @relation("RoomSwapInitiatorBooking")
+  receivedSwaps       RoomSwapRequest[] @relation("RoomSwapRecipientBooking")
+  stayFeedback        StayFeedback?
+
+  @@unique([eventId, studentId, idempotencyKey])
+  @@index([eventId, studentId, status])
+  @@index([bedId, startsAt, endsAt, status])
+  @@index([status, holdExpiresAt])
+}
+
+model RealtimeOutbox {
+  id          String   @id @default(cuid())
+  type        String
+  aggregateId String?
+  eventId     String
+  phaseId     String?
+  hostelId    String?
+  instituteId String
+  userId      String?
+  category    String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  lockedUntil DateTime? @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  attempts    Int      @default(0)
+  lastError   String?
+
+  @@index([publishedAt, availableAt, lockedUntil, createdAt])
+  @@index([eventId, createdAt])
+  @@index([type, aggregateId])
+}
+
+model RoommateGroup {
+  id              String                   @id @default(cuid())
+  eventId         String
+  event           ImmersionEvent           @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  phaseId         String?
+  phase           ImmersionPhase?          @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  name            String
+  leaderStudentId String
+  leader          StudentProfile           @relation("RoommateGroupLeader", fields: [leaderStudentId], references: [id], onDelete: Restrict)
+  targetSize      Int                      @default(2)
+  category        String
+  status          RoommateGroupStatus      @default(FORMING)
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  lastActivityAt  DateTime                 @default(now())
+  members         GroupMembership[]
+  invitations     GroupInvitation[]
+  preference      RoommateGroupPreference?
+  proposals       GroupBookingProposal[]
+  bookings        StudentBooking[]
+
+  @@unique([id, eventId])
+  @@index([eventId, status, lastActivityAt])
+  @@index([leaderStudentId, eventId])
+}
+
+model GroupMembership {
+  id        String            @id @default(cuid())
+  eventId   String
+  groupId   String
+  group     RoommateGroup     @relation(fields: [groupId, eventId], references: [id, eventId], onDelete: Restrict)
+  studentId String
+  student   StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  status    GroupMemberStatus @default(ACTIVE)
+  joinedAt  DateTime          @default(now())
+  endedAt   DateTime?
+  consentAt DateTime
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@unique([groupId, studentId])
+  @@index([eventId, studentId, status])
+  @@index([groupId, status])
+}
+
+model GroupInvitation {
+  id                 String                @id @default(cuid())
+  groupId            String
+  group              RoommateGroup         @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  inviterStudentId   String
+  inviter            StudentProfile        @relation("GroupInvitationSender", fields: [inviterStudentId], references: [id], onDelete: Restrict)
+  recipientStudentId String?
+  recipient          StudentProfile?       @relation("GroupInvitationRecipient", fields: [recipientStudentId], references: [id], onDelete: Restrict)
+  type               GroupInvitationType
+  tokenHash          String                @unique
+  status             GroupInvitationStatus @default(PENDING)
+  expiresAt          DateTime
+  respondedAt        DateTime?
+  createdAt          DateTime              @default(now())
+
+  @@index([groupId, status, expiresAt])
+  @@index([recipientStudentId, status, expiresAt])
+}
+
+model RoomInvitation {
+  id                  String               @id @default(cuid())
+  eventId             String
+  event               ImmersionEvent       @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  phaseId             String
+  phase               ImmersionPhase       @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  roomId              String
+  room                Room                 @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  inviterStudentId    String
+  inviter             StudentProfile       @relation("RoomInvitationInviter", fields: [inviterStudentId], references: [id], onDelete: Restrict)
+  inviterBookingId    String
+  inviterBooking      StudentBooking       @relation(fields: [inviterBookingId], references: [id], onDelete: Restrict)
+  intendedStudentId   String?
+  intendedStudent     StudentProfile?      @relation("RoomInvitationIntended", fields: [intendedStudentId], references: [id], onDelete: Restrict)
+  acceptedByStudentId String?
+  acceptedBy          StudentProfile?      @relation("RoomInvitationRecipient", fields: [acceptedByStudentId], references: [id], onDelete: Restrict)
+  type                RoomInvitationType
+  tokenHash           String               @unique
+  status              RoomInvitationStatus @default(PENDING)
+  expiresAt           DateTime             @db.Timestamptz(3)
+  acceptedAt          DateTime?            @db.Timestamptz(3)
+  revokedAt           DateTime?            @db.Timestamptz(3)
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@index([phaseId, roomId, status, expiresAt])
+  @@index([intendedStudentId, status, expiresAt])
+  @@index([acceptedByStudentId, status])
+  @@index([inviterBookingId, status])
+}
+
+/// Optional student-controlled profile. Discovery is disabled unless the student opts in.
+model RoommatePreference {
+  id                String   @id @default(cuid())
+  studentId         String   @unique
+  student           StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  sleepSchedule     String?
+  studyEnvironment  String?
+  communication    String?
+  cleanliness       String?
+  socialInteraction String?
+  roomTemperature  String?
+  discoveryEnabled  Boolean  @default(false)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([discoveryEnabled, updatedAt])
+}
+
+/// One pair per phase. Pair IDs are stored in lexical order by the service.
+model RoommateConnection {
+  id             String   @id @default(cuid())
+  phaseId        String
+  phase          ImmersionPhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  leftStudentId  String
+  leftStudent    StudentProfile @relation("RoommateConnectionLeft", fields: [leftStudentId], references: [id], onDelete: Cascade)
+  rightStudentId String
+  rightStudent   StudentProfile @relation("RoommateConnectionRight", fields: [rightStudentId], references: [id], onDelete: Cascade)
+  requestedById  String
+  requestedBy    StudentProfile @relation("RoommateConnectionRequester", fields:[requestedById], references:[id], onDelete:Cascade)
+  status         String   @default("PENDING") @db.VarChar(20)
+  respondedById  String?
+  respondedBy    StudentProfile? @relation("RoommateConnectionResponder", fields:[respondedById], references:[id], onDelete:SetNull)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+  respondedAt    DateTime? @db.Timestamptz(3)
+  history        RoommateConnectionHistory[]
+
+  @@unique([phaseId, leftStudentId, rightStudentId])
+  @@index([leftStudentId, status, updatedAt])
+  @@index([rightStudentId, status, updatedAt])
+}
+
+model RoommateConnectionHistory {
+  id             String   @id @default(cuid())
+  connectionId   String
+  connection     RoommateConnection @relation(fields:[connectionId], references:[id], onDelete:Cascade)
+  actorStudentId String
+  actor          StudentProfile @relation(fields:[actorStudentId], references:[id], onDelete:Restrict)
+  fromStatus     String?  @db.VarChar(20)
+  toStatus       String   @db.VarChar(20)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([connectionId, createdAt])
+  @@index([actorStudentId, createdAt])
+}
+
+model RoommateBlock {
+  id          String   @id @default(cuid())
+  blockerId   String
+  blocker     StudentProfile @relation("RoommateBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId   String
+  blocked     StudentProfile @relation("RoommateBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId, blockerId])
+}
+
+/// Private reports are visible only to the reporter and authorized administrators.
+model RoommateReport {
+  id          String   @id @default(cuid())
+  reporterId  String
+  reporter    StudentProfile @relation("RoommateReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  subjectId   String
+  subject     StudentProfile @relation("RoommateReportSubject", fields: [subjectId], references: [id], onDelete: Cascade)
+  category    String   @db.VarChar(40)
+  details     String?  @db.VarChar(2000)
+  status      String   @default("OPEN") @db.VarChar(20)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@index([reporterId, createdAt])
+}
+
+/// One optional response per physically completed stay. Respondent identity is retained;
+/// reports must aggregate and suppress small groups rather than claim anonymity.
+model StayFeedback {
+  id                 String   @id @default(cuid())
+  bookingId          String   @unique
+  booking            StudentBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  studentId          String
+  student            StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  phaseId            String
+  phase              ImmersionPhase @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  hostelId           String
+  hostel             Hostel @relation(fields: [hostelId], references: [id], onDelete: Restrict)
+  instituteId        String
+  institute          Institute @relation(fields: [instituteId], references: [id], onDelete: Restrict)
+  onlineBooking      Int?
+  checkIn            Int?
+  cleanliness        Int?
+  roomFacilities     Int?
+  utilities          Int?
+  staffAssistance    Int?
+  issueResolution    Int?
+  overallExperience  Int?
+  notApplicable      String[] @default([])
+  recommendation     Int?
+  comments           String?  @db.VarChar(2000)
+  submittedAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([instituteId, phaseId, submittedAt])
+  @@index([instituteId, hostelId, submittedAt])
+}
+
+model RoommateGroupPreference {
+  id                String        @id @default(cuid())
+  groupId           String        @unique
+  group             RoommateGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  preferredHostelId String?
+  sameRoom          Boolean       @default(true)
+  sameFloor         Boolean       @default(true)
+  allowSplit        Boolean       @default(false)
+  allowedCapacities Int[]         @default([])
+  updatedAt         DateTime      @updatedAt
+}
+
+model GroupBookingProposal {
+  id                 String                  @id @default(cuid())
+  groupId            String
+  group              RoommateGroup           @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  eventId            String
+  event              ImmersionEvent          @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  version            Int
+  createdByStudentId String
+  createdBy          StudentProfile          @relation(fields: [createdByStudentId], references: [id], onDelete: Restrict)
+  status             GroupProposalStatus     @default(AWAITING_CONSENT)
+  startsAt           DateTime
+  endsAt             DateTime
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  assignments        ProposedBedAssignment[]
+  consents           GroupBookingConsent[]
+  bookings           StudentBooking[]
+
+  @@unique([groupId, version])
+  @@index([eventId, status, startsAt, endsAt])
+}
+
+model ProposedBedAssignment {
+  id         String               @id @default(cuid())
+  proposalId String
+  proposal   GroupBookingProposal @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  studentId  String
+  student    StudentProfile       @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  bedId      String
+  bed        Bed                  @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  createdAt  DateTime             @default(now())
+
+  @@unique([proposalId, studentId])
+  @@unique([proposalId, bedId])
+  @@index([bedId])
+}
+
+model GroupBookingConsent {
+  id         String               @id @default(cuid())
+  proposalId String
+  proposal   GroupBookingProposal @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  studentId  String
+  student    StudentProfile       @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  decision   GroupConsentDecision
+  reason     String?
+  decidedAt  DateTime             @default(now())
+
+  @@unique([proposalId, studentId])
+  @@index([studentId, decidedAt])
+}
+
+model BookingWaitlistEntry {
+  id        String          @id @default(cuid())
+  eventId   String
+  event     ImmersionEvent  @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  phaseId   String?
+  phase     ImmersionPhase? @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  studentId String
+  student   StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  category  String
+  preferences Json?
+  status    WaitlistStatus @default(WAITING)
+  priority  Int             @default(0)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  removedAt DateTime?
+  offers    WaitlistOffer[]
+  history   WaitlistEntryHistory[]
+
+  @@unique([eventId, studentId])
+  @@index([eventId, category, removedAt, createdAt])
+}
+
+model WaitlistOffer {
+  id          String               @id @default(cuid())
+  entryId     String
+  entry       BookingWaitlistEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  phaseId     String
+  phase       ImmersionPhase       @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  bedId       String
+  bed         Bed                  @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  bookingId   String               @unique
+  booking     StudentBooking       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  status      WaitlistOfferStatus  @default(PENDING)
+  expiresAt   DateTime             @db.Timestamptz(3)
+  respondedAt DateTime?            @db.Timestamptz(3)
+  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@index([phaseId, status, expiresAt])
+  @@index([entryId, createdAt])
+  @@index([bedId, status, expiresAt])
+}
+
+model WaitlistEntryHistory {
+  id        String               @id @default(cuid())
+  entryId   String
+  entry     BookingWaitlistEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  actorId   String?
+  actor     User?                @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  from      WaitlistStatus?
+  to        WaitlistStatus
+  reason    String?
+  createdAt DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@index([entryId, createdAt])
+}
+
+model RoomChangeRequest {
+  id                String            @id @default(cuid())
+  studentId         String
+  student           StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  bookingId         String
+  booking           StudentBooking    @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  phaseId           String
+  phase             ImmersionPhase    @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  status            RoomChangeStatus @default(SUBMITTED)
+  reasonCategory    String
+  explanation       String?
+  preferences       Json?
+  proposedBedId     String?
+  proposedBed       Bed?              @relation("RoomChangeProposedBed", fields: [proposedBedId], references: [id], onDelete: Restrict)
+  proposedAt        DateTime?         @db.Timestamptz(3)
+  studentAcceptedAt DateTime?         @db.Timestamptz(3)
+  reviewedById      String?
+  reviewedBy        User?             @relation("RoomChangeReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  decisionReason    String?
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
+  history           RoomChangeHistory[]
+
+  @@index([phaseId, status, createdAt])
+  @@index([studentId, status, createdAt])
+  @@index([bookingId, status])
+}
+
+model RoomChangeHistory {
+  id        String            @id @default(cuid())
+  requestId String
+  request   RoomChangeRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actorId   String?
+  actor     User?             @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  from      RoomChangeStatus?
+  to        RoomChangeStatus
+  reason    String?
+  detail    Json?
+  createdAt DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([requestId, createdAt])
+}
+
+model RoomSwapRequest {
+  id                  String         @id @default(cuid())
+  phaseId             String
+  phase               ImmersionPhase @relation(fields: [phaseId], references: [id], onDelete: Restrict)
+  initiatorStudentId  String
+  initiatorStudent    StudentProfile @relation("RoomSwapInitiator", fields: [initiatorStudentId], references: [id], onDelete: Restrict)
+  initiatorBookingId  String
+  initiatorBooking    StudentBooking @relation("RoomSwapInitiatorBooking", fields: [initiatorBookingId], references: [id], onDelete: Restrict)
+  recipientStudentId  String?
+  recipientStudent    StudentProfile? @relation("RoomSwapRecipient", fields: [recipientStudentId], references: [id], onDelete: Restrict)
+  recipientBookingId  String?
+  recipientBooking    StudentBooking? @relation("RoomSwapRecipientBooking", fields: [recipientBookingId], references: [id], onDelete: Restrict)
+  tokenHash           String         @unique
+  status              RoomSwapStatus @default(AWAITING_RECIPIENT_CONSENT)
+  initiatorConsentAt  DateTime?      @db.Timestamptz(3)
+  recipientConsentAt  DateTime?      @db.Timestamptz(3)
+  reviewedById        String?
+  reviewedBy          User?            @relation("RoomSwapReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  decisionReason      String?
+  expiresAt           DateTime       @db.Timestamptz(3)
+  createdAt           DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime       @updatedAt @db.Timestamptz(3)
+  history             RoomSwapHistory[]
+
+  @@index([phaseId, status, expiresAt])
+  @@index([initiatorStudentId, status])
+  @@index([recipientStudentId, status])
+  @@index([initiatorBookingId, status])
+  @@index([recipientBookingId, status])
+}
+
+model RoomSwapHistory {
+  id        String         @id @default(cuid())
+  requestId String
+  request   RoomSwapRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actorId   String?
+  actor     User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  from      RoomSwapStatus?
+  to        RoomSwapStatus
+  reason    String?
+  detail    Json?
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([requestId, createdAt])
+}
+
+model StudentBookingHistory {
+  id        String                @id @default(cuid())
+  bookingId String
+  booking   StudentBooking        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  actorId   String?
+  actor     User?                 @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  from      StudentBookingStatus?
+  to        StudentBookingStatus
+  reason    String?
+  createdAt DateTime              @default(now())
+
+  @@index([bookingId, createdAt])
+}
+
+model Announcement {
+  id        String             @id @default(cuid())
+  eventId   String
+  event     ImmersionEvent     @relation(fields: [eventId], references: [id])
+  batchId   String?
+  batch     Batch?             @relation(fields: [batchId], references: [id])
+  title     String
+  body      String
+  priority  Int                @default(0)
+  status    AnnouncementStatus @default(DRAFT)
+  publishAt DateTime?
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@index([eventId, status, publishAt])
+}
+
+model Notification {
+  id        String         @id @default(cuid())
+  eventId   String
+  event     ImmersionEvent @relation(fields: [eventId], references: [id])
+  userId    String
+  user      User           @relation(fields: [userId], references: [id])
+  key       String
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime       @default(now())
+  deliveries NotificationDelivery[]
+
+  @@unique([eventId, userId, key])
+  @@index([userId, readAt, createdAt])
+}
+
+model CommunicationPreference {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailVerifiedAt   DateTime? @db.Timestamptz(3)
+  phoneVerifiedAt   DateTime? @db.Timestamptz(3)
+  emailConsentAt    DateTime? @db.Timestamptz(3)
+  smsConsentAt      DateTime? @db.Timestamptz(3)
+  whatsappConsentAt DateTime? @db.Timestamptz(3)
+  emailEnabled      Boolean  @default(false)
+  smsEnabled        Boolean  @default(false)
+  whatsappEnabled   Boolean  @default(false)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model NotificationDelivery {
+  id                String                      @id @default(cuid())
+  notificationId    String
+  notification      Notification                @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  channel           CommunicationChannel
+  status            CommunicationDeliveryStatus @default(PENDING)
+  provider          String?
+  providerMessageId String?
+  attempts          Int                         @default(0)
+  availableAt       DateTime                    @default(now()) @db.Timestamptz(3)
+  claimedAt         DateTime?                   @db.Timestamptz(3)
+  sentAt            DateTime?                   @db.Timestamptz(3)
+  deliveredAt       DateTime?                   @db.Timestamptz(3)
+  readAt            DateTime?                   @db.Timestamptz(3)
+  lastErrorCode     String?
+  createdAt         DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                    @updatedAt @db.Timestamptz(3)
+
+  @@unique([notificationId, channel])
+  @@index([status, availableAt])
+  @@index([provider, providerMessageId])
+}
+
+model ScheduledJob {
+  id      String         @id @default(cuid())
+  eventId String
+  event   ImmersionEvent @relation(fields: [eventId], references: [id])
+  key     String
+  runAt   DateTime
+  doneAt  DateTime?
+  payload Json
+
+  @@unique([eventId, key])
+  @@index([doneAt, runAt])
+}
+
+model StudentImport {
+  id          String    @id @default(cuid())
+  actorId     String
+  actor       User      @relation(fields: [actorId], references: [id])
+  instituteId String
+  institute   Institute @relation(fields: [instituteId], references: [id])
+  key         String
+  inputHash   String
+  summary     Json
+  createdAt   DateTime  @default(now())
+
+  @@unique([actorId, key])
+  @@index([instituteId, createdAt])
+}
+
+model ImmersionCommand {
+  id        String   @id @default(cuid())
+  eventId   String
+  actorId   String
+  key       String
+  hash      String
+  result    Json
+  createdAt DateTime @default(now())
+
+  @@unique([eventId, actorId, key])
+}

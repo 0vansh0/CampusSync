@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "CampusSync",
+  "short_name": "CampusSync",
+  "description": "CampusSync student accommodation and campus immersion portal",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#052C65",
+  "icons": [
+    {
+      "src": "/campussync-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

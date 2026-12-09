@@ -1,0 +1,5 @@
+# Capacity analytics audit
+
+The existing event capacity API delegates to `liveCapacity` (`apps/api/src/modules/immersion/release.ts`) and produces category/pool-aware counts from configured phase allocations or the operational view. The admin capacity screen exposes immersion/phase and hostel selection and distinguishes MEN/WOMEN rows, emergency reserve and general bookable supply.
+
+This is not the full requested filter/simulator: academic session, accommodation period, block, category and release-state filters are not all exposed as authoritative server filters. Hostel-only API scope currently suppresses student-demand totals rather than calculating a hostel-specific eligible population. Do not interpret that scoped view as a complete demand comparison. A read-only scenario simulator, block filters and matching export scope remain **NOT IMPLEMENTED**. PostgreSQL reconciliation is **BLOCKED** because the integration test guard rejected the configured database name before connecting; no database was changed.

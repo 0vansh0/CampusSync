@@ -1,0 +1,18 @@
+services:
+  qa-db:
+    image: postgres:16-alpine
+    ports:
+      - "127.0.0.1:${QA_DB_PORT:-55432}:5432"
+    environment:
+      POSTGRES_USER: ${QA_DB_USER:?Set QA_DB_USER in .env.qa}
+      POSTGRES_PASSWORD: ${QA_DB_PASSWORD:?Set QA_DB_PASSWORD in .env.qa}
+      POSTGRES_DB: ${QA_DATABASE_NAME:?Set QA_DATABASE_NAME in .env.qa}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${QA_DB_USER} -d ${QA_DATABASE_NAME}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - qa-pgdata:/var/lib/postgresql/data
+volumes:
+  qa-pgdata:

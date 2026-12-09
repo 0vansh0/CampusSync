@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.12.0
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+
+      # qa:init generates disposable credentials. They are masked and passed to
+      # later steps through the runner environment; no secret is committed.
+      - name: Initialize isolated QA configuration
+        run: |
+          npm run qa:init
+          node --input-type=module -e 'import fs from "node:fs"; for (const line of fs.readFileSync(".env.qa", "utf8").split(/\r?\n/).filter(Boolean)) { const at = line.indexOf("="); const key = line.slice(0, at); const value = line.slice(at + 1); if (!key || !value) continue; console.log(`::add-mask::${value}`); fs.appendFileSync(process.env.GITHUB_ENV, `${key}=${value}\n`); }'
+      - run: npm run qa:start
+      - run: npm run qa:status
+      - run: npm run qa:generate
+      - run: npm run qa:migrate
+      - run: npm run qa:seed
+
+      - name: TypeScript, lint and unit tests
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+      - name: Isolated PostgreSQL integration tests
+        run: |
+          npm run qa:test:integration
+          npm run qa:test:inventory
+          npm run qa:test:immersion
+          npm run qa:test:realtime
+      - name: Production build
+        run: npm run build
+      - name: Authenticated browser and accessibility tests
+        run: npm run qa:test:a11y
+      - name: Stop isolated QA service
+        if: always()
+        run: if [ -f .env.qa ]; then npm run qa:stop; else echo "QA environment was not created; nothing to stop."; fi

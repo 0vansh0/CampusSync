@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#F8FAFC" />
+    <title>CampusSync · Offline</title>
+    <style>
+      :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #0f172a; background: #f8fafc; }
+      body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
+      main { width: min(100%, 440px); padding: 32px; border-radius: 24px; background: white; box-shadow: 0 8px 32px rgb(15 23 42 / 8%); }
+      img { width: 44px; height: 44px; vertical-align: middle; margin-right: 10px; }
+      h1 { display: inline; font-size: 1.25rem; color: #052c65; }
+      p { color: #475569; line-height: 1.6; }
+      button { min-height: 44px; border: 0; border-radius: 999px; padding: 0 20px; color: white; background: #052c65; font: inherit; font-weight: 600; cursor: pointer; }
+      button:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/campussync-mark.svg" alt="" />
+      <h1>CampusSync is offline</h1>
+      <p>Your connection is unavailable. Live bookings, availability, passes and staff operations need the CampusSync service and cannot be verified offline.</p>
+      <p>Reconnect to the internet, then retry to load the latest authorized information.</p>
+      <button type="button" onclick="location.reload()">Retry connection</button>
+    </main>
+  </body>
+</html>
