@@ -36,6 +36,7 @@ const GateSyncQueue = lazy(() => import('@/features/immersion/gate-operations').
 const Landing = lazy(() => import('@/features/auth/landing').then(module => ({ default: module.Landing })))
 const SupportCentre = lazy(() => import('@/features/support').then(module => ({ default: module.SupportCentre })))
 const OperationsCentre = lazy(() => import('@/features/support').then(module => ({ default: module.OperationsCentre })))
+const SupervisorOperationRecovery = lazy(() => import('@/features/immersion/supervisor-operation-recovery'))
 const AdminAuditPage = lazy(() => import('@/features/admin-audit').then(module => ({ default: module.AdminAuditPage })))
 const IntegrationsHealth = lazy(() => import('@/features/integrations-health'))
 
@@ -99,6 +100,7 @@ export function App() {
       <Route path="academic" element={<Suspense fallback={<Loading />}><Academic /></Suspense>} />
       <Route path="immersions/*" element={<Suspense fallback={<Loading />}><ImmersionRoutes /></Suspense>} />
       <Route path="operations" element={<Suspense fallback={<Loading />}><OperationsCentre /></Suspense>} />
+      <Route path="gate/recovery" element={<Suspense fallback={<Loading />}><SupervisorOperationRecovery /></Suspense>} />
       <Route path="audit" element={<Suspense fallback={<Loading />}><AdminAuditPage /></Suspense>} />
       <Route path="integrations" element={<Suspense fallback={<Loading />}><IntegrationsHealth /></Suspense>} />
       <Route path="accommodation-requests" element={<Suspense fallback={<Loading />}><AdminAccommodationRequestsPage /></Suspense>} />

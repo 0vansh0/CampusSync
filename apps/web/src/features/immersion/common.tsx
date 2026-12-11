@@ -50,7 +50,7 @@ export interface Announcement { id: string; title: string; body: string; priorit
 export function useM3<T>(path?: string) {
   const user = useSession(state => state.session?.user.id)
   const realtime = useRealtimeStatus()
-  const operationalPath = !!path && (/^\/(admin\/(bookings|dashboard|overview|events|arrival|capacity)|student\/(bookings|phases)|staff\/(arrival|check-in|check-out|occupancy|keys)|operations\/staff\/(checkouts|housekeeping|maintenance))/.test(path))
+  const operationalPath = !!path && (/^\/(admin\/(bookings|dashboard|overview|events|arrival|capacity)|student\/(bookings|phases)|staff\/(arrival|arrival-queue|dashboard|check-in|check-out|occupancy|keys)|operations\/staff\/(checkouts|housekeeping|maintenance))/.test(path))
   return useQuery({ queryKey: ['immersion', user, path], enabled: !!path, queryFn: ({ signal }) => getData<T>(apiRoot + path, signal), staleTime: 8000,
     refetchInterval: operationalPath && realtime.state !== 'live' ? 20_000 : false, refetchIntervalInBackground: false, refetchOnWindowFocus: true })
 }

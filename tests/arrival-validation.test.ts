@@ -10,9 +10,10 @@ describe('arrival operations validation', () => {
   })
 
   it('requires exactly one target for room readiness', () => {
-    expect(readinessInput.safeParse({ phaseId: 'phase', roomId: 'room', status: 'READY', reason: 'Room checked' }).success).toBe(true)
-    expect(readinessInput.safeParse({ phaseId: 'phase', status: 'READY', reason: 'Room checked' }).success).toBe(false)
-    expect(readinessInput.safeParse({ phaseId: 'phase', roomId: 'room', bedId: 'bed', status: 'READY', reason: 'Room checked' }).success).toBe(false)
+    const counter = { counterId: 'counter-demo' }
+    expect(readinessInput.safeParse({ ...counter, phaseId: 'phase', roomId: 'room', status: 'READY', reason: 'Room checked' }).success).toBe(true)
+    expect(readinessInput.safeParse({ ...counter, phaseId: 'phase', status: 'READY', reason: 'Room checked' }).success).toBe(false)
+    expect(readinessInput.safeParse({ ...counter, phaseId: 'phase', roomId: 'room', bedId: 'bed', status: 'READY', reason: 'Room checked' }).success).toBe(false)
   })
 
   it('requires a stable idempotency identifier for individual key issuance', () => {

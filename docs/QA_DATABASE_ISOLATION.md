@@ -1,10 +1,14 @@
 # QA Database Isolation
 
-## Actual environment
+## Persistent manual QA environment
 
 QA runs in Compose project `campussync-qa`, service `qa-db`, with `postgres:16-alpine`, host binding `127.0.0.1:55432`, database `campussync_qa`, role `campussync_qa`, and project volume `campussync-qa_qa-pgdata`. Passwords are not recorded in reports. The main service remains in the separate root Compose project on `127.0.0.1:5432` with volume `campusdb`.
 
-Observed with `npm run qa:status`: the QA container is healthy and maps only port 55432; Prisma identity query returned `campussync_qa` / `campussync_qa`; migration count is 29. The main container and volume were not stopped or modified by QA commands.
+Observed before and after Milestone 12C.1 with `npm run qa:status`: the QA container is healthy and maps only port 55432; Prisma identity query returned `campussync_qa` / `campussync_qa`; migration count is 29. The main container and volume were not stopped or modified by QA commands. Current counts are recorded in `QA_BASELINE_CENSUS.md`.
+
+## Disposable automated runs
+
+Automated suites use `docker-compose.qa-run.yml` and unique `campussync-test-<run id>` projects, database/role credentials, run-only environment variables, loopback ports in reserved ranges, volume labels and attachment paths. `scripts/qa-run.mjs` creates the target and invokes the live identity guard before applying the 29 Prisma migrations. It never removes the persistent QA or main Compose project. `npm run qa:run:repeat -- --suite auth --students 8` demonstrated two separate fresh databases with identical baseline census and verified removal. See `QA_FIXTURE_ISOLATION.md` and `QA_FIXTURE_REPEATABILITY_REPORT.md`.
 
 ## Guard model
 

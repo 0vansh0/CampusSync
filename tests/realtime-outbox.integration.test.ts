@@ -21,6 +21,11 @@ describe('PostgreSQL realtime booking outbox', () => {
     })
     expect(eligibility).toBeTruthy()
     const { id: studentId, userId } = eligibility!.student
+    const phase = await db.immersionPhase.findUniqueOrThrow({ where: { id: phaseId }, select: { bookingOpen: true, bookingClose: true } })
+    expect(phase.bookingOpen).toBeTruthy()
+    expect(phase.bookingClose).toBeTruthy()
+    const testNow = new Date(phase.bookingOpen!.getTime() + 60_000)
+    expect(testNow.getTime()).toBeLessThan(phase.bookingClose!.getTime())
     const availability = await phaseAvailability(db, phaseId, userId, { page: 1, limit: 100 })
     const availableBed = availability.items.find(item => item.status === 'AVAILABLE')
     expect(availableBed).toBeTruthy()
@@ -28,13 +33,13 @@ describe('PostgreSQL realtime booking outbox', () => {
     const hold = await inventoryWrite(db, tx => createPhaseBookingHold(tx, phaseId, userId, {
       bedId: availableBed!.bedId,
       idempotencyKey: randomUUID(),
-    }))
+    }, testNow))
     let cancelled = false
     try {
       const before = await db.realtimeOutbox.count({ where: { type: 'reservation.confirmed', aggregateId: hold.bookingId } })
       expect(before).toBe(0)
       await expect(inventoryWrite(db, async tx => {
-        await confirmPhaseBooking(tx, phaseId, userId, { bookingId: hold.bookingId, acknowledged: true })
+        await confirmPhaseBooking(tx, phaseId, userId, { bookingId: hold.bookingId, acknowledged: true }, testNow)
         throw new Error('intentional integration-test rollback')
       })).rejects.toThrow('intentional integration-test rollback')
 

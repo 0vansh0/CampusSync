@@ -1,11 +1,19 @@
-# Service worker security audit
+# Service Worker Security Audit — Milestone 12C.5
 
-Source inspected: `apps/web/public/sw.js`, production registration in `apps/web/src/main.tsx`, and API middleware.
+## Source review
 
-- The worker handles same-origin GET resources only and explicitly bypasses `/api/`.
-- Navigation requests use network-first and fall back to `/offline.html`; authenticated API JSON is not used as the offline shell.
-- Runtime cache is limited to Vite `/assets/`, approved mark and manifest; install precaches offline fallback, mark and manifest. No admin/scanner route preload is configured.
-- `activate` removes older `campussync-shell-*` caches and claims clients. Update application is user-message driven; no forced reload was found.
-- API middleware applies `Cache-Control: no-store` to every `/api` response.
+`apps/web/public/sw.js` uses the `campussync-shell-v2` cache. Activation removes older caches with the CampusSync shell prefix. The install list contains the offline document, brand mark and manifest. Navigation uses network-first and falls back to the offline document. Same-origin static hashed assets, the mark and manifest are cached; non-GET requests, cross-origin requests and all `/api/` paths are bypassed.
 
-Playwright cache inspection passed in the public browser context and found no `/api/` URLs in Cache Storage. It does not inspect caches after authenticated workflows. Offline startup/update behavior and account-switching cache inspection remain unverified. No authenticated response was intentionally cached.
+The offline document is a minimal, read-only view. It checks an owner selector in `sessionStorage`, reads only records for the selected user and institute from the offline-pass IndexedDB store, and never treats local QR data as admission authorization. The selector is not an authentication credential. Logout and account-switch code clears it and requests deletion of that user's stored passes.
+
+## Verification
+
+- Existing service-worker push tests exercise payload bounding and safe same-origin route navigation; they are unit tests, not delivery evidence.
+- QA run `733b0474291c` passed the authenticated student profile smoke; no authenticated Cache Storage inspection was part of that test.
+- QA run `4a9071eea8ab` passed three authenticated portal axe scans; it did not inspect Cache Storage.
+- No private API response caching was found in the service worker fetch handler.
+- Service-worker upgrade/deletion behavior and legacy cache contents were source-inspected, not exercised across old/new browser worker versions in this milestone.
+
+## Limitations
+
+Origin storage is not a secure enclave. Device/profile access or same-origin script execution can read the offline pass. Disconnected clients cannot learn remote revocation. The local clock is only a display hint. Do not use the offline copy for physical admission.

@@ -57,6 +57,26 @@ beforeAll(async () => {
 })
 afterAll(() => db.$disconnect())
 
+describe('supervisor recovery after staff assignment changes', () => {
+  it('lets an authenticated administrator look up a pending opaque operation reference', async () => {
+    const counter = await db.checkInCounter.findFirst({ select: { id: true } })
+    expect(counter).toBeTruthy()
+    const key = randomUUID()
+    const result = await api.get(`${prefix}/admin/gate/operations/${key}?counterId=${counter!.id}`)
+      .set('Authorization', actors.admin).expect(200)
+    expect(result.body).toEqual({ status: 'NOT_COMMITTED' })
+    const audit = await db.auditLog.findFirst({ where: { targetType: 'STAFF_OPERATION', targetId: key }, select: { action: true } })
+    expect(audit?.action).toBe('STAFF_OPERATION_SUPERVISOR_RECONCILED')
+  })
+
+  it('does not expose supervisor recovery to ordinary staff accounts', async () => {
+    const counter = await db.checkInCounter.findFirst({ select: { id: true } })
+    const key = randomUUID()
+    await api.get(`${prefix}/admin/gate/operations/${key}?counterId=${counter!.id}`)
+      .set('Authorization', actors.staff).expect(403)
+  })
+})
+
 function draft(name: string, inventory: Array<{ kind: string; id: string; category?: string; pool?: string }>, offset = 80, expected = 0) {
   const schedule = { arrival: date(offset), departure: date(offset + 3), accommodationStart: date(offset - 1), accommodationEnd: date(offset + 4),
     registrationDeadline: date(offset - 8), bookingOpen: date(offset - 6), bookingClose: date(offset - 2), checkInOpen: date(offset - 0.1), checkInClose: date(offset + 0.5) }
@@ -371,6 +391,17 @@ describe.sequential('immersion lifecycle and eligibility', () => {
     const c = await holdAndConfirm(tokens[2],room.beds[2].id)
     expect(new Set([a.reference,b.reference,c.reference]).size).toBe(3)
     expect(await db.digitalAllotmentPass.count({ where: { bookingId: { in: [a.bookingId,b.bookingId,c.bookingId] } } })).toBe(3)
+    const passMetadata = await api.get(prefix + '/student/bookings/' + a.bookingId + '/pass').set('Authorization', tokens[0]).expect(200)
+    expect(passMetadata.body.instituteId).toBe(institute)
+    expect(passMetadata.body.status).toBe('ACTIVE')
+    expect(passMetadata.body.tokenHash).toBeUndefined()
+    const ownBookings = await api.get(prefix + '/student/bookings').set('Authorization', tokens[1]).expect(200)
+    expect(ownBookings.body.items.some((item: { id: string }) => item.id === a.bookingId)).toBe(false)
+    const foreignPass = await api.get(prefix + '/student/bookings/' + a.bookingId + '/pass').set('Authorization', tokens[1]).expect(200)
+    expect(foreignPass.body).toBeNull()
+    await api.post(prefix + '/student/bookings/' + a.bookingId + '/pass/issue').set('Authorization', tokens[1]).send({}).expect(404)
+    await api.delete(prefix + '/student/events/' + eventId + '/bookings/' + a.bookingId).set('Authorization', tokens[1]).expect(404)
+    expect(await db.studentBooking.findUniqueOrThrow({ where: { id: a.bookingId }, select: { status: true } })).toEqual({ status: 'CONFIRMED' })
 
     const fullRoomInvite = await api.post(prefix + '/student/bookings/' + a.bookingId + '/room-invitations').set('Authorization',tokens[0]).send({ type: 'LINK' }).expect(201)
     const full = await api.get(prefix + '/student/room-invitations/' + fullRoomInvite.body.token).set('Authorization',tokens[3]).expect(200)

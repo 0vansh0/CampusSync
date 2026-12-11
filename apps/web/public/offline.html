@@ -21,8 +21,52 @@
       <img src="/campussync-mark.svg" alt="" />
       <h1>CampusSync is offline</h1>
       <p>Your connection is unavailable. Live bookings, availability, passes and staff operations need the CampusSync service and cannot be verified offline.</p>
+      <section id="saved-pass" aria-live="polite" hidden>
+        <h2>Saved Digital Pass</h2>
+        <p role="status">This device copy is not current verification and cannot authorize admission. Staff must verify the pass online.</p>
+        <div id="pass-details"></div>
+        <img id="pass-qr" alt="Saved QR image; current validity is unverified" hidden />
+        <p id="pass-expiry"></p>
+      </section>
       <p>Reconnect to the internet, then retry to load the latest authorized information.</p>
       <button type="button" onclick="location.reload()">Retry connection</button>
     </main>
+    <script>
+      // This is a read-only offline snapshot viewer. The sessionStorage hint is
+      // an owner selector, never an authentication credential or admission proof.
+      (async () => {
+        if (!location.pathname.startsWith('/student/stay/pass')) return
+        let owner
+        try { owner = JSON.parse(sessionStorage.getItem('campussync.offline-pass-owner-v1') || 'null') } catch { return }
+        if (!owner || typeof owner.userId !== 'string' || typeof owner.instituteId !== 'string') return
+        try {
+          const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open('campussync-offline-passes-v1', 1)
+            request.onsuccess = () => resolve(request.result)
+            request.onerror = () => reject(request.error)
+          })
+          const values = await new Promise((resolve, reject) => {
+            const request = db.transaction('passes').objectStore('passes').getAll()
+            request.onsuccess = () => resolve(request.result)
+            request.onerror = () => reject(request.error)
+          })
+          db.close()
+          const pass = values.filter(item => item.userId === owner.userId && item.instituteId === owner.instituteId)
+            .sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))[0]
+          if (!pass) return
+          const expired = !Number.isFinite(Date.parse(pass.expiresAt)) || Date.parse(pass.expiresAt) <= Date.now()
+          document.querySelector('#saved-pass').hidden = false
+          document.querySelector('#pass-details').textContent = `${pass.hostel} · Room ${pass.room} · Bed ${pass.bed} · ${pass.phase}`
+          document.querySelector('#pass-expiry').textContent = expired
+            ? 'This saved pass has expired according to this device clock. Do not use it.'
+            : `Saved ${new Date(pass.savedAt).toLocaleString()} · expires ${new Date(pass.expiresAt).toLocaleString()}. Expiration shown by this device clock is not authoritative.`
+          const image = document.querySelector('#pass-qr')
+          if (!expired && typeof pass.qrDataUrl === 'string' && pass.qrDataUrl.startsWith('data:image/')) {
+            image.src = pass.qrDataUrl
+            image.hidden = false
+          }
+        } catch { /* Keep the generic offline state when local storage is unavailable. */ }
+      })()
+    </script>
   </body>
 </html>

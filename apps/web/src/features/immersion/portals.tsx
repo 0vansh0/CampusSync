@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Bell, CalendarDays, BedDouble, Check, CheckCircle2, ChevronDown, Clock3, Copy, Download, Printer, QrCode, UsersRound } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import type { Profile } from '@campussync/shared'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,7 @@ import { AttendanceFields, blankRegistration, StaffDetail } from './admin'
 import { StudentCheckout } from './checkout'
 import { StudentPhaseBookingWindow } from './student-accommodation'
 import { createStudentCalendar } from './student-calendar'
+import { clearOfflinePassOwnerHint, listOfflinePassesForOwner, readOfflinePass, removeOfflinePass, saveOfflinePass, setOfflinePassOwnerHint, type OfflinePass } from '@/services/offline-pass-vault'
 
 import { RoommateDiscovery } from './roommate-experience'
 
@@ -323,11 +324,12 @@ function BookingPanel({ event }: { event: Event }) {
   </div>
 }
 
-type PassRecord = { id: string; version: number; status: string; issuedAt: string; expiresAt: string; qrDataUrl?: string; reference: string | null }
+type PassRecord = { id: string; instituteId?: string; version: number; status: string; issuedAt: string; expiresAt: string; qrDataUrl?: string; reference: string | null }
 type ArrivalSlotData = { current: { id: string; slot: { id: string; startsAt: string; endsAt: string; counter?: { name: string; location: string } | null }; arrivalDelay?: { reason: string; estimatedAt: string | null } | null } | null;
   slots: Array<{ id: string; startsAt: string; endsAt: string; remaining: number; counter?: { name: string; location: string } | null }> }
 function ArrivalPass({ booking, pastClaims = [] }: { booking: StudentBookingRecord; pastClaims?: StudentBookingRecord[] }) {
   const { t } = useTranslation()
+  const user = useSession(state => state.session?.user)
   const passQuery = useM3<PassRecord>('/student/bookings/' + booking.id + '/pass')
   const [pass,setPass] = useState<PassRecord | null>(null)
   const save = useSave<PassRecord>(value => setPass(value))
@@ -340,10 +342,37 @@ function ArrivalPass({ booking, pastClaims = [] }: { booking: StudentBookingReco
   const [calendarError,setCalendarError] = useState('')
   const [pdfPending,setPdfPending] = useState(false)
   const [pdfError,setPdfError] = useState('')
+  const [offlinePass,setOfflinePass] = useState<OfflinePass | null>(null)
+  const [offlineBusy,setOfflineBusy] = useState(false)
+  const [offlineError,setOfflineError] = useState('')
+  const [networkOnline,setNetworkOnline] = useState(() => navigator.onLine)
   const reduceMotion = useReducedMotion()
   const root = '/immersion/student/bookings/' + booking.id
   const activePass = pass ?? passQuery.data
-  const hasPass = activePass?.status === 'ACTIVE' || activePass?.status === 'ISSUED'
+  const onlinePass = networkOnline ? activePass : null
+  useEffect(() => {
+    const onOnline = () => setNetworkOnline(true)
+    const onOffline = () => setNetworkOnline(false)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => { window.removeEventListener('online', onOnline); window.removeEventListener('offline', onOffline) }
+  }, [])
+  useEffect(() => {
+    if (!user) { setOfflinePass(null); return }
+    let cancelled = false
+    void readOfflinePass(user.id, activePass?.instituteId ?? null, booking.id).then(saved => { if (!cancelled) setOfflinePass(saved) })
+      .catch(() => { if (!cancelled) setOfflineError('Saved offline pass could not be checked on this device.') })
+    return () => { cancelled = true }
+  }, [user?.id, activePass?.instituteId, booking.id])
+  useEffect(() => {
+    if (!user || !activePass?.instituteId || !offlinePass || !passQuery.data) return
+    if (passQuery.data.status !== 'ACTIVE' || passQuery.data.id !== offlinePass.passId || passQuery.data.version !== offlinePass.version) {
+      void removeOfflinePass(user.id, activePass.instituteId, booking.id).then(() => setOfflinePass(null))
+        .catch(() => setOfflineError('This saved pass may be outdated. Remove it manually before relying on the current pass.'))
+    }
+  }, [user?.id, activePass?.instituteId, booking.id, offlinePass, passQuery.data?.id, passQuery.data?.version, passQuery.data?.status])
+  const hasPass = networkOnline && (activePass?.status === 'ACTIVE' || activePass?.status === 'ISSUED')
+  const offlinePassExpired = !!offlinePass && Date.parse(offlinePass.expiresAt) <= Date.now()
   const checkedIn = !!booking.admission?.checkedInAt
   const readiness = (booking.status === 'CONFIRMED' ? 40 : 0) + (slots.data?.current ? 20 : 0) + (hasPass ? 20 : 0) + (checkedIn ? 20 : 0)
   const copyReference = async () => {
@@ -371,6 +400,31 @@ function ArrivalPass({ booking, pastClaims = [] }: { booking: StudentBookingReco
       const blob = new Blob([createStudentCalendar(events)], { type: 'text/calendar;charset=utf-8' })
       const href = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = href; a.download = `CampusSync-stay-${booking.reference ?? booking.id}.ics`; a.click(); window.setTimeout(() => URL.revokeObjectURL(href), 1000)
     } catch (error) { setCalendarError(error instanceof Error ? error.message : 'Calendar export could not be created.') }
+  }
+  const saveForOffline = async () => {
+    if (!user || !activePass?.instituteId || !activePass.qrDataUrl || activePass.status !== 'ACTIVE' || !activePass.expiresAt) return
+    setOfflineBusy(true); setOfflineError('')
+    try {
+      const saved: OfflinePass = {
+        key: `${user.id}:${activePass.instituteId}:${booking.id}`,
+        userId: user.id, instituteId: activePass.instituteId, bookingId: booking.id,
+        passId: activePass.id, version: activePass.version, status: activePass.status,
+        reference: activePass.reference, qrDataUrl: activePass.qrDataUrl,
+        hostel: booking.bed.room.floor.hostel.name, room: booking.bed.room.number,
+        bed: booking.bed.label, phase: booking.phase?.name ?? booking.event.name,
+        startsAt: booking.startsAt, endsAt: booking.endsAt, savedAt: new Date().toISOString(), expiresAt: activePass.expiresAt,
+      }
+      await saveOfflinePass(saved); setOfflinePassOwnerHint(user.id, activePass.instituteId); setOfflinePass(saved)
+    } catch (error) { setOfflineError(error instanceof Error ? error.message : 'Pass could not be saved for offline viewing.') }
+    finally { setOfflineBusy(false) }
+  }
+  const removeSavedPass = async () => {
+    const instituteId = activePass?.instituteId ?? offlinePass?.instituteId
+    if (!user || !instituteId) return
+    setOfflineBusy(true); setOfflineError('')
+    try { await removeOfflinePass(user.id, instituteId, booking.id); setOfflinePass(null); clearOfflinePassOwnerHint() }
+    catch (error) { setOfflineError(error instanceof Error ? error.message : 'Saved pass could not be removed.') }
+    finally { setOfflineBusy(false) }
   }
   const stageItems = [
     { label: 'Bed confirmed', complete: booking.status === 'CONFIRMED' },
@@ -408,10 +462,53 @@ function ArrivalPass({ booking, pastClaims = [] }: { booking: StudentBookingReco
       {pastClaims.length>0&&<details className="group rounded-3xl bg-white/75 p-5 backdrop-blur-md"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white/90 p-4 font-semibold"><span>Past &amp; cancelled claims ({pastClaims.length})</span><ChevronDown size={17} className="transition-transform group-open:rotate-180"/></summary><ul className="mt-3 space-y-2">{pastClaims.map(item=><li key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-white/90 p-4 text-sm"><div><p className="font-medium">{item.reference ?? `${item.bed.room.number} · ${item.bed.label}`} · {item.status==='EXPIRED'?'Expired':item.admission?.checkout?'Completed':'Cancelled'}</p><p className="mt-1 text-xs text-slate-500">{item.event.name} · {item.bed.room.floor.hostel.name} · Room {item.bed.room.number} · Bed {item.bed.label}</p><p className="mt-1 text-xs text-slate-500">{time(item.startsAt,item.event.timezone)} – {time(item.endsAt,item.event.timezone)}</p></div><Link to="/student/bookings?view=history" className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">View record</Link></li>)}</ul></details>}
     </div>
     <aside className="flex flex-col gap-5 lg:col-span-4">
-      <section aria-label="Digital allotment pass" className="rounded-3xl bg-white/95 p-6 shadow-[0_2px_12px_rgba(15,23,42,0.03)]"><div><h2 className="text-lg font-semibold tracking-tight">Digital allotment pass</h2><p className="mt-1 text-sm text-slate-500">Show this pass at your assigned hostel counter.</p></div><div className="mt-4 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 p-5 text-white shadow-sm"><div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-semibold tracking-[.14em] text-indigo-200">IIT PATNA · {booking.bed.room.floor.hostel.name.toUpperCase()}</p><p className="mt-2 text-xs text-indigo-100">{booking.event.name}</p></div><span className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-semibold uppercase">{booking.phase?.name ?? 'Confirmed'}</span></div><div className="my-4 flex min-h-36 items-center justify-center rounded-2xl bg-white p-3">{activePass?.qrDataUrl ? <img src={activePass.qrDataUrl} width="132" height="132" alt="Secure digital allotment QR code" /> : <div className="flex flex-col items-center gap-2 text-slate-400"><QrCode size={72} strokeWidth={1.4}/><span className="text-xs">{passQuery.isLoading?'Loading pass…':'Issue your QR pass to display it here'}</span></div>}</div><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-semibold text-white">{booking.reference ?? 'Reference pending'}</span><span className="text-xs text-indigo-100">Room {booking.bed.room.number} · {booking.bed.label}</span></div><div className="mt-3 flex items-center justify-between border-t border-white/15 pt-3 text-xs text-indigo-100"><span>{time(booking.startsAt,booking.event.timezone)}</span><span>{hasPass?`Pass expires ${time(activePass!.expiresAt,booking.event.timezone)}`:'Keep your pass ready at arrival'}</span></div></div><div className="mt-4 grid grid-cols-2 gap-2.5"><Button type="button" variant="outline" className="min-h-10 rounded-full border-slate-200 text-xs font-semibold" disabled={save.isPending} onClick={()=>save.mutate({path:'/student/bookings/'+booking.id+'/pass/issue',method:'POST'})}><QrCode size={14}/>{hasPass?'Refresh QR pass':'Get QR pass'}</Button><Button type="button" className="min-h-10 rounded-full bg-slate-900 text-xs font-semibold text-white hover:bg-slate-800" onClick={()=>void download()} disabled={pdfPending}><Download size={14}/>{pdfPending?'Preparing PDF…':'Download PDF'}</Button></div>{passQuery.isError&&<ErrorState message="The current pass could not be retrieved." />}{save.error&&<ErrorState message={save.error.message} />}{pdfError&&<ErrorState message={pdfError}/>}</section>
+      <section aria-label="Digital allotment pass" className="rounded-3xl bg-white/95 p-6 shadow-[0_2px_12px_rgba(15,23,42,0.03)]"><div><h2 className="text-lg font-semibold tracking-tight">Digital allotment pass</h2><p className="mt-1 text-sm text-slate-500">Show this pass at your assigned hostel counter.</p></div>{!networkOnline && <p role="status" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Device is offline. Pass validity cannot be checked; only a saved copy is available and it cannot authorize admission.</p>}<div className="mt-4 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 p-5 text-white shadow-sm"><div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-semibold tracking-[.14em] text-indigo-200">IIT PATNA · {booking.bed.room.floor.hostel.name.toUpperCase()}</p><p className="mt-2 text-xs text-indigo-100">{booking.event.name}</p></div><span className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-semibold uppercase">{booking.phase?.name ?? 'Confirmed'}</span></div><div className="my-4 flex min-h-36 items-center justify-center rounded-2xl bg-white p-3">{(onlinePass?.qrDataUrl || (!offlinePassExpired && offlinePass?.qrDataUrl)) ? <img src={onlinePass?.qrDataUrl ?? offlinePass!.qrDataUrl} width="132" height="132" alt={onlinePass ? 'Secure digital allotment QR code' : 'Saved QR image; current validity is unverified'} /> : <div className="flex flex-col items-center gap-2 text-slate-400"><QrCode size={72} strokeWidth={1.4}/><span className="text-xs">{passQuery.isLoading?'Loading pass…':networkOnline?'Issue your QR pass to display it here':offlinePassExpired?'Saved pass has expired':'No offline pass copy is saved on this device'}</span></div>}</div><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-semibold text-white">{booking.reference ?? 'Reference pending'}</span><span className="text-xs text-indigo-100">Room {booking.bed.room.number} · {booking.bed.label}</span></div><div className="mt-3 flex items-center justify-between border-t border-white/15 pt-3 text-xs text-indigo-100"><span>{time(booking.startsAt,booking.event.timezone)}</span><span>{onlinePass?.expiresAt?`Pass expires ${time(onlinePass.expiresAt,booking.event.timezone)}`:'Saved validity unverified'}</span></div></div><div className="mt-4 grid grid-cols-2 gap-2.5"><Button type="button" variant="outline" className="min-h-10 rounded-full border-slate-200 text-xs font-semibold" disabled={!networkOnline || save.isPending} onClick={()=>save.mutate({path:'/student/bookings/'+booking.id+'/pass/issue',method:'POST'})}><QrCode size={14}/>{hasPass?'Refresh QR pass':'Get QR pass'}</Button><Button type="button" className="min-h-10 rounded-full bg-slate-900 text-xs font-semibold text-white hover:bg-slate-800" onClick={()=>void download()} disabled={!networkOnline || pdfPending}><Download size={14}/>{pdfPending?'Preparing PDF…':'Download PDF'}</Button></div>{passQuery.isError&&<ErrorState message="The current pass could not be retrieved." />}{save.error&&<ErrorState message={save.error.message} />}{pdfError&&<ErrorState message={pdfError}/>}</section>
+      {!activePass?.qrDataUrl && offlinePass && <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4"><h3 className="font-semibold text-amber-950">{offlinePassExpired ? 'Offline saved pass expired' : 'Offline saved pass · validity not verified'}</h3><p className="mt-1 text-sm text-amber-900">{offlinePass.hostel} · Room {offlinePass.room} · Bed {offlinePass.bed} · {offlinePass.phase}</p><p className="mt-1 text-xs text-amber-900">{offlinePassExpired ? 'The saved expiration time has passed according to this device clock. Do not use this copy for admission.' : `Saved ${new Date(offlinePass.savedAt).toLocaleString()}. Current validity is unknown while offline.`} A saved QR image does not authorize admission; staff must verify it online.</p>{!offlinePassExpired && <img className="mt-3 rounded-lg bg-white p-2" src={offlinePass.qrDataUrl} width="160" height="160" alt="Saved QR image; current validity is unverified" />}<Button type="button" variant="outline" className="mt-3 min-h-11" disabled={offlineBusy} onClick={() => void removeSavedPass()}>Remove offline copy</Button>{offlineError && <p role="alert" className="mt-2 text-sm text-rose-800">{offlineError}</p>}</section>}
+      {activePass?.qrDataUrl && activePass.status === 'ACTIVE' && <section className="rounded-2xl border border-slate-200 bg-white p-4"><h3 className="font-semibold">Offline pass copy</h3><p className="mt-1 text-sm text-slate-600">Save a minimal pass copy on this device for viewing without a connection. Offline display cannot confirm revocation or authorize admission. Shared-device browser storage may be inspected by someone with access to this device.</p>{offlinePass ? <><p className="mt-2 text-xs text-slate-500">Saved {new Date(offlinePass.savedAt).toLocaleString()} · expires {new Date(offlinePass.expiresAt).toLocaleString()}</p><Button type="button" variant="outline" className="mt-2 min-h-11" disabled={offlineBusy} onClick={() => void removeSavedPass()}>Remove offline copy</Button></> : <Button type="button" variant="outline" className="mt-2 min-h-11" disabled={offlineBusy || !user || !activePass.instituteId} onClick={() => void saveForOffline()}>{offlineBusy ? 'Saving…' : 'Save for offline use'}</Button>}{offlineError && <p role="alert" className="mt-2 text-sm text-rose-700">{offlineError}</p>}</section>}
       <section className="rounded-3xl bg-white/95 p-6 shadow-[0_2px_12px_rgba(15,23,42,0.03)]"><h2 className="text-lg font-semibold tracking-tight">Check-in readiness</h2><p className="mt-1 text-sm text-slate-500">Bed claim, QR pass and arrival time status</p><div className="relative mx-auto mt-4 w-full max-w-[260px]"><svg viewBox="0 0 240 145" role="img" aria-label={`${readiness}% check-in readiness`} className="mx-auto w-full overflow-visible">{ticks}</svg><span className="absolute left-1/2 top-[44%] -translate-x-1/2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">{readiness}%</span><div className="-mt-7 text-center"><p className="text-3xl font-semibold tracking-tight">{readiness}%</p><p className="mt-1 text-xs text-slate-500">{checkedIn?'Stay in progress':hasPass&&slots.data?.current?'Ready for gate scan':'Reservation confirmed'}</p></div></div><div className="mt-4 space-y-2 border-t border-slate-100 pt-4">{stageItems.map((item,index)=><div key={item.label} className="flex items-center gap-2 text-sm"><span className={'grid size-5 place-items-center rounded-full '+(item.complete?'bg-emerald-50 text-emerald-700':'bg-slate-100 text-slate-400')}>{item.complete?<Check size={12}/>:<span className="text-[10px]">{index+1}</span>}</span><span className={item.complete?'text-slate-800':'text-slate-500'}>{item.label}</span></div>)}</div><div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4"><div><p className="text-xs text-slate-500">Desk</p><p className="mt-1 text-sm font-semibold">{slots.data?.current?.slot.counter?.name ?? 'Assigned hostel desk'}</p></div><div><p className="text-xs text-slate-500">Stay</p><p className="mt-1 text-sm font-semibold">{Math.max(0,Math.round((Date.parse(booking.endsAt)-Date.parse(booking.startsAt))/86400000))} nights</p></div></div></section>
     </aside>
   </motion.div>
+}
+
+function OfflinePassRevocationSync() {
+  const user = useSession(state => state.session?.user)
+  const queryClient = useQueryClient()
+  const [onlineCycle, setOnlineCycle] = useState(0)
+  useEffect(() => {
+    const onOnline = () => setOnlineCycle(value => value + 1)
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [])
+  useEffect(() => {
+    if (!user || !navigator.onLine) return
+    let cancelled = false
+    void (async () => {
+      try {
+        // Revalidate the authenticated session and fetch current ownership and
+        // reservation state before reconciling any private offline snapshot.
+        const current = await authorized<{ items: StudentBookingRecord[] }>('/student/bookings')
+        if (cancelled) return
+        queryClient.setQueryData(['immersion', user.id, '/student/bookings'], current)
+        const saved = await listOfflinePassesForOwner(user.id)
+        await Promise.allSettled(saved.map(async item => {
+        if (cancelled) return
+        const booking = current.items.find(candidate => candidate.id === item.bookingId)
+        if (!booking || booking.status !== 'CONFIRMED') {
+          await removeOfflinePass(user.id, item.instituteId, item.bookingId)
+          return
+        }
+        try {
+          const current = await authorized<PassRecord | null>('/student/bookings/' + item.bookingId + '/pass')
+          if (!current || current.status !== 'ACTIVE' || current.id !== item.passId || current.version !== item.version) {
+            await removeOfflinePass(user.id, item.instituteId, item.bookingId)
+          }
+        } catch { /* Preserve the local copy when connectivity or authentication could not be revalidated. */ }
+        }))
+      } catch { /* Preserve local data when the session or authoritative API cannot be revalidated. */ }
+    })()
+    return () => { cancelled = true }
+  }, [user?.id, onlineCycle, queryClient])
+  return null
 }
 
 export function MyBookings({ defaultView }: { defaultView?: 'passes' }) {
@@ -429,9 +526,10 @@ export function MyBookings({ defaultView }: { defaultView?: 'passes' }) {
         : historyView ? data.items.filter(historyStatus)
           : data.items.filter(booking => ['HOLD', 'CONFIRMED', 'WAITLISTED'].includes(booking.status) && !historyStatus(booking))
       const pastClaims = data.items.filter(historyStatus)
-      if (!items.length) return <Nothing text={passesView ? 'A digital pass will appear here after a booking is confirmed.' : historyView ? 'You do not have any booking history yet.' : 'You do not have a current reservation yet. When your phase booking window is open, continue from Overview to book your bed.'} />
-      if (historyView) return <section className="rounded-3xl bg-white/75 p-5 backdrop-blur-md"><h2 className="font-semibold">Past &amp; cancelled claims ({items.length})</h2><ul className="mt-3 space-y-2">{items.map(item=><li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white/90 p-4"><div><p className="font-medium">{item.event.name} · {item.status==='EXPIRED'?'Expired':item.admission?.checkout?'Completed':'Cancelled'}</p><p className="mt-1 text-sm text-slate-600">{item.bed.room.floor.hostel.name}{item.bed.room.floor.block?' · Block '+item.bed.room.floor.block.name:''} · {item.bed.room.floor.label} · Room {item.bed.room.number} · Bed {item.bed.label}</p><p className="mt-1 text-xs text-slate-500">{time(item.startsAt,item.event.timezone)} – {time(item.endsAt,item.event.timezone)}{item.reference?' · '+item.reference:''}</p>{item.admission?.checkout&&<Link to="/student/feedback" className="mt-2 inline-flex min-h-10 items-center text-sm font-semibold text-blue-800 underline underline-offset-4">Share post-stay feedback</Link>}</div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">{item.status==='EXPIRED'?'Expired':item.admission?.checkout?'Completed':'Cancelled'}</span></li>)}</ul></section>
-      return <div className="space-y-5">{items.map(booking=>booking.status==='CONFIRMED' ? <ArrivalPass key={booking.id} booking={booking} pastClaims={activeSection==='current'?pastClaims:[]} /> : <article key={booking.id} className="rounded-3xl bg-white/95 p-6 shadow-[0_2px_12px_rgba(15,23,42,0.03)]"><div className="flex flex-wrap items-start justify-between gap-3"><div><Link to="/student" className="text-lg font-semibold tracking-tight hover:text-indigo-700">{booking.event.name}</Link><p className="mt-2 text-sm text-slate-600">{booking.bed.room.floor.hostel.name} · Room {booking.bed.room.number} · Bed {booking.bed.label}</p><p className="mt-1 text-xs text-slate-500">{time(booking.startsAt,booking.event.timezone)} – {time(booking.endsAt,booking.event.timezone)}{booking.reference?' · '+booking.reference:''}</p>{booking.status === 'HOLD' && booking.phase?.id && <Link to={'/student/immersions/phase/' + booking.phase.id} className="mt-3 inline-flex min-h-10 items-center rounded-full bg-slate-900 px-4 text-sm font-semibold text-white">Resume reservation review</Link>}</div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">{booking.status}</span></div></article>)}</div>
+      const passSync = <OfflinePassRevocationSync />
+      if (!items.length) return <>{passSync}<Nothing text={passesView ? 'A digital pass will appear here after a booking is confirmed.' : historyView ? 'You do not have any booking history yet.' : 'You do not have a current reservation yet. When your phase booking window is open, continue from Overview to book your bed.'} /></>
+      if (historyView) return <>{passSync}<section className="rounded-3xl bg-white/75 p-5 backdrop-blur-md"><h2 className="font-semibold">Past &amp; cancelled claims ({items.length})</h2><ul className="mt-3 space-y-2">{items.map(item=><li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-white/90 p-4"><div><p className="font-medium">{item.event.name} · {item.status==='EXPIRED'?'Expired':item.admission?.checkout?'Completed':'Cancelled'}</p><p className="mt-1 text-sm text-slate-600">{item.bed.room.floor.hostel.name}{item.bed.room.floor.block?' · Block '+item.bed.room.floor.block.name:''} · {item.bed.room.floor.label} · Room {item.bed.room.number} · Bed {item.bed.label}</p><p className="mt-1 text-xs text-slate-500">{time(item.startsAt,item.event.timezone)} – {time(item.endsAt,item.event.timezone)}{item.reference?' · '+item.reference:''}</p>{item.admission?.checkout&&<Link to="/student/feedback" className="mt-2 inline-flex min-h-10 items-center text-sm font-semibold text-blue-800 underline underline-offset-4">Share post-stay feedback</Link>}</div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">{item.status==='EXPIRED'?'Expired':item.admission?.checkout?'Completed':'Cancelled'}</span></li>)}</ul></section></>
+      return <div className="space-y-5">{passSync}{items.map(booking=>booking.status==='CONFIRMED' ? <ArrivalPass key={booking.id} booking={booking} pastClaims={activeSection==='current'?pastClaims:[]} /> : <article key={booking.id} className="rounded-3xl bg-white/95 p-6 shadow-[0_2px_12px_rgba(15,23,42,0.03)]"><div className="flex flex-wrap items-start justify-between gap-3"><div><Link to="/student" className="text-lg font-semibold tracking-tight hover:text-indigo-700">{booking.event.name}</Link><p className="mt-2 text-sm text-slate-600">{booking.bed.room.floor.hostel.name} · Room {booking.bed.room.number} · Bed {booking.bed.label}</p><p className="mt-1 text-xs text-slate-500">{time(booking.startsAt,booking.event.timezone)} – {time(booking.endsAt,booking.event.timezone)}{booking.reference?' · '+booking.reference:''}</p>{booking.status === 'HOLD' && booking.phase?.id && <Link to={'/student/immersions/phase/' + booking.phase.id} className="mt-3 inline-flex min-h-10 items-center rounded-full bg-slate-900 px-4 text-sm font-semibold text-white">Resume reservation review</Link>}</div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">{booking.status}</span></div></article>)}</div>
     }} />
   </>
 }

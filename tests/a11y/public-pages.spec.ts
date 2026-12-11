@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
+const evidenceDir = resolve(process.env.QA_ARTIFACT_DIR ?? 'test-results')
+await mkdir(evidenceDir, { recursive: true })
 
 for (const path of ['/', '/login']) {
   test(`axe WCAG 2.2 AA scan: ${path}`, async ({ page }) => {
@@ -49,11 +54,11 @@ test('language switch updates the login page and persists the guest preference a
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/login')
   await page.locator('.campussync-intro').waitFor({ state: 'detached', timeout: 6_000 }).catch(() => undefined)
-  await page.screenshot({ path: 'test-results/campussync-login-en.png', fullPage: true })
+  await page.screenshot({ path: resolve(evidenceDir, 'campussync-login-en.png'), fullPage: true })
   await page.getByRole('button', { name: 'हिन्दी' }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'hi-IN')
   await expect(page.getByRole('heading', { name: 'वापस स्वागत है' })).toBeVisible()
-  await page.screenshot({ path: 'test-results/campussync-login-hi.png', fullPage: true })
+  await page.screenshot({ path: resolve(evidenceDir, 'campussync-login-hi.png'), fullPage: true })
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('lang', 'hi-IN')
   await expect(page.getByRole('heading', { name: 'वापस स्वागत है' })).toBeVisible()

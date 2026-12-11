@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { restoreSession, useSession, type AuthTabMessage } from './api'
+import { clearOfflinePassOwnerHint, clearOfflinePassesForOwner } from './offline-pass-vault'
 
 const channelName = 'campussync-auth-state'
 
@@ -66,6 +67,8 @@ export function AuthIsolation() {
   useEffect(() => {
     const currentUserId = session?.user.id ?? null
     if (previousUserId.current && previousUserId.current !== currentUserId) {
+      clearOfflinePassOwnerHint()
+      void clearOfflinePassesForOwner(previousUserId.current).catch(() => undefined)
       clearUnownedLegacyPreferences()
       void queryClient.cancelQueries().finally(() => queryClient.clear())
     }

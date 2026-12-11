@@ -45,6 +45,8 @@ auth-state.json
 *.tar.gz
 *.zip
 .tmp/
+.qa-runs/
+.qa-prisma-schema.sha256
 tmp/
 temp/
 artifacts/

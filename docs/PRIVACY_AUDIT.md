@@ -1,29 +1,24 @@
-# Privacy audit
+# Privacy Audit — Milestone 12A Update
 
-## Data categories observed
+## Information inventory
 
-The Prisma schema and API handle student name, email, registration number, programme/batch/semester, verification and attendance, accommodation category, booking/room/bed, roommate invitations, arrival slots/delay messages, digital pass credentials (stored as token hashes), support tickets/messages, physical admission, keys, staff profile/assignment, and administrative audit records.
+| Data | Purpose | Locations observed | Access class / unresolved issue |
+|---|---|---|---|
+| Name, institute email, roll number | Identity, enrollment, operational lookup | User/StudentProfile, API and UI | Student self; authorized academic/admin and scoped staff; direct BOLA tests incomplete |
+| Programme, batch, semester, verification, eligibility | Academic validation and phase assignment | StudentProfile, academic/eligibility models | Student and authorized academic/admin; retention policy not approved |
+| Accommodation category, phase, hostel/room/bed, reservation | Eligibility and stay | Student profile, booking/claim/pass models | Student owner, authorized accommodation/admin/staff; strict backend policy present, full adversarial test missing |
+| Arrival slot/delay, physical presence, checkout, keys | On-site operations | arrival/admission/checkout/key custody models | Assigned staff and administrators; physical access tests missing |
+| Roommate invitation/preferences/connections/reports | Student coordination and safety | roommate models, token hashes | Consent/compatibility rules in source; complete privacy probes missing |
+| Support issue text, attachments, maintenance notes | Resolve accommodation issues | ticket/message/attachment/task models and private storage | Owner, assigned staff/admin; attachment IDOR and content tests incomplete |
+| Notifications/feedback/communications | Service updates and evaluation | notification/communication/feedback models | Recipient and authorized admin; suppression/retention/privacy review outstanding |
+| Staff identity/assignment/audit | Operational accountability | staff/assignment/audit models | authorized admin/supervisor; detailed retention controls not verified |
 
-## Controls observed in source
+## Observed controls
 
-- Session refresh tokens and digital-pass QR secrets are stored as digests/hashes rather than raw values.
-- API replies are marked `Cache-Control: no-store`; the service worker bypasses `/api/` entirely.
-- Student notification retrieval/read state is scoped to the authenticated recipient and eligible event.
-- Room invitations use a random token and token hash, and validation checks account, phase eligibility and accommodation compatibility.
-- Pass retrieval is linked to booking ownership; pass verification checks active pass and reservation state.
-- Support routes contain role/ownership scoping, but this audit did not execute confidential-ticket cross-user probes.
-- Landing page disclaims institutional affiliation and tells users not to enter real sensitive data.
+API responses are `no-store`; service worker bypasses API paths. Refresh tokens and pass credentials are persisted as hashes/digests. Student notifications are recipient-scoped in source. Offline pass storage is minimal and owner/institute/booking-scoped, but browser-origin readable. Support attachment downloads use an API route rather than intended public URLs, though authorization has not been adversarially tested here.
 
-## Concerns and limitations
+## Gaps and required approvals
 
-- Data minimization, retention periods, user deletion/export, backup retention and breach response were not verified as institutional policy.
-- Student preferences are stored in localStorage per prior reports; they are not authoritative account records and may persist on shared devices.
-- Private photo attachments were not identified as a supported secure upload workflow. Do not add public URLs for complaints.
-- Arrival delay messages may include free text and are persisted; staff access and retention require institutional policy review.
-- Notification messages and roommate names/identifiers require content and access review beyond source sampling.
-- No legal/privacy officer review, DPIA, institutional data-processing agreement, or consent policy was available. Technical controls do not establish legal compliance.
-- CampusSync marks itself an unofficial prototype, but public page links/contact details and campus/hostel imagery can still imply affiliation; verify current institutional permission and content accuracy before public release.
+No approved purpose/retention schedule, student notice/consent package, institutional data-processing arrangement, deletion/subject request workflow, backup expiry policy, breach response owner, or processor register was provided. Arrival-delay free text and support attachments can contain sensitive material; minimize and govern retention. Preferences in browser storage and saved offline passes require shared-device disclosure. Synthetic QA must remain non-delivering externally.
 
-## Recommended release conditions
-
-Use synthetic data only until institutional data processing and retention are approved. Verify database backups/access, log redaction, support confidentiality, pass revocation cleanup, account-switch cache clearing, and export authorization in a controlled staging environment. Keep credentials, invitation secrets, QR tokens and complaint contents out of logs and notifications.
+No legal compliance or anonymity claim is made. A qualified institutional privacy/legal review is required before real personal information is processed.

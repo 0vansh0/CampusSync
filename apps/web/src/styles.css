@@ -26,7 +26,8 @@
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", Inter, sans-serif;
+  --font-sans: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Source Serif 4', Georgia, Cambria, "Times New Roman", Times, serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
@@ -49,10 +50,37 @@
   --color-error: var(--danger);
 }
 
+/* The stock slate-400/500 foregrounds fall just below WCAG AA on CampusSync's
+   cool-white surfaces. Keep the same neutral blue-gray direction with
+   accessible foreground tokens for muted labels and metadata. */
+@theme {
+  --color-slate-400: #55657b;
+  --color-slate-500: #4c5d73;
+}
+
 body {
   margin: 0;
   background: var(--background);
   color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-sans);
+}
+
+:is(h1, h2, h3):not([class~="font-sans"]) {
+  font-family: var(--font-serif);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+main :where(p, span, dd)[class~="tabular-nums"]:is([class~="text-xl"], [class~="text-2xl"], [class~="text-3xl"], [class~="text-4xl"]) {
+  font-family: var(--font-serif);
+  font-weight: 700;
 }
 
 .landing-canvas { background-image: radial-gradient(ellipse at 12% 8%,rgba(99,102,241,.08),transparent 34%),radial-gradient(ellipse at 88% 20%,rgba(14,165,233,.07),transparent 30%),radial-gradient(ellipse at 70% 72%,rgba(236,72,153,.045),transparent 34%); }

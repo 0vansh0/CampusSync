@@ -1,4 +1,3 @@
-import '@fontsource-variable/inter'
 import './styles.css'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
@@ -10,11 +9,9 @@ import { RealtimeProvider } from './services/realtime'
 import { AuthIsolation } from './services/AuthIsolation'
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(error => {
-      console.warn('CampusSync offline shell could not be registered.', error)
-    })
-  }, { once: true })
+  void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(error => {
+    console.warn('CampusSync offline shell could not be registered.', error)
+  })
 }
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })

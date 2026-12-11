@@ -47,7 +47,7 @@ switch (mode) {
   case 'seed': run('node', ['--env-file=.env.qa', '--import', 'tsx', 'apps/api/prisma/seed.ts']); if (!process.exitCode) run('node', ['--env-file=.env.qa', '--import', 'tsx', 'apps/api/prisma/seed-immersions.ts']); break
   case 'seed:phases': verifyDb(); run('node', ['--env-file=.env.qa', '--import', 'tsx', 'apps/api/prisma/seed-immersions.ts']); break
   case 'api': verifyDb(); run('node', ['--env-file=.env.qa', '--import', 'tsx', 'apps/api/src/server.ts']); break
-  case 'web': run('node', ['--env-file=.env.qa', 'node_modules/vite/bin/vite.js', '--root', 'apps/web', '--config', 'apps/web/vite.config.ts', '--host', '127.0.0.1', '--port', '5175', '--strictPort']); break
+  case 'web': run('node', ['--env-file=.env.qa', 'node_modules/vite/bin/vite.js', 'apps/web', '--config', 'apps/web/vite.config.ts', '--host', '127.0.0.1', '--port', '5175', '--strictPort']); break
   case 'test:integration': case 'test:inventory': case 'test:immersion': case 'test:realtime': case 'test:a11y': case 'test:e2e': {
     const files = { 'test:integration': ['tests/auth.integration.test.ts'], 'test:inventory': ['tests/inventory.integration.test.ts'], 'test:immersion': ['tests/immersion.integration.test.ts'], 'test:realtime': ['tests/realtime-outbox.integration.test.ts'], 'test:a11y': [], 'test:e2e': [] }[mode]
     if (!files.length) {

@@ -118,6 +118,24 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
   router.use('/operations', createCheckoutOperations(db, auth))
   const admin = Router()
   admin.use(auth.authorize('ADMIN'))
+  admin.get('/gate/operations/:idempotencyKey', async (req, res) => {
+    const input = parse(z.object({ idempotencyKey: z.string().uuid(), counterId: id }).strict(), { idempotencyKey: req.params.idempotencyKey, counterId: req.query.counterId })
+    const counter = await db.checkInCounter.findUnique({ where: { id: input.counterId }, select: { id: true, status: true } })
+    if (!counter) throw problem('Operational counter not found.', 404)
+    const [admission, checkout, custody, keyReturn] = await Promise.all([
+      db.physicalAdmission.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId }, select: { state: true, checkedInAt: true, booking: { select: { reference: true } } } }),
+      db.checkoutRecord.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId }, select: { departureAt: true, booking: { select: { reference: true } } } }),
+      db.keyCustody.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId }, select: { acknowledgedAt: true, booking: { select: { reference: true } } } }),
+      db.keyReturnEvent.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId }, select: { returnedAt: true, custody: { select: { booking: { select: { reference: true } } } } } }),
+    ])
+    const result = admission
+      ? { operation: admission.state === 'CHECKED_IN' ? 'Physical admission' : 'Admission verification', reference: admission.booking.reference, committedAt: admission.checkedInAt }
+      : checkout ? { operation: 'Physical departure', reference: checkout.booking.reference, committedAt: checkout.departureAt }
+        : custody ? { operation: 'Key handover', reference: custody.booking.reference, committedAt: custody.acknowledgedAt }
+          : keyReturn ? { operation: 'Key return', reference: keyReturn.custody.booking.reference, committedAt: keyReturn.returnedAt } : null
+    await db.auditLog.create({ data: { actorId: actor(res.locals).id, targetType: 'STAFF_OPERATION', targetId: input.idempotencyKey, action: 'STAFF_OPERATION_SUPERVISOR_RECONCILED', detail: { counterId: input.counterId, status: result ? 'COMMITTED' : 'NOT_COMMITTED' } } })
+    res.json(result ? { status: 'COMMITTED', ...result } : { status: 'NOT_COMMITTED' })
+  })
   admin.get('/accommodation-requests', async (req, res) => {
     const query = parse(z.object({ phaseId: id.optional(), requestId: id.optional(), type: z.enum(['waitlist','changes','swaps']).optional(), status: z.enum(['WAITING','OFFER_PENDING','OFFER_ACCEPTED','OFFER_DECLINED','OFFER_EXPIRED','ALLOCATED','CANCELLED','INELIGIBLE','CLOSED','PENDING','ACCEPTED','DECLINED','EXPIRED','SUBMITTED','UNDER_REVIEW','MORE_INFO_REQUIRED','ALTERNATIVE_PROPOSED','AWAITING_CONFIRMATION','APPROVED','EXECUTING','COMPLETED','REJECTED','CREATED','AWAITING_RECIPIENT_CONSENT','AWAITING_INITIATOR_CONSENT','AWAITING_EXECUTION','CONFLICT_REVIEW']).optional(), hostelId: id.optional(), category: z.string().trim().max(40).optional(), q: z.string().trim().max(80).optional() }).strict(), req.query)
     res.json(await listAdminAccommodationRequests(db, query))
@@ -1284,6 +1302,41 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
     const assignments = await db.counterStaffAssignment.findMany({ where: { staffId: staffProfile.id, counter: { status: 'ACTIVE' } }, include: { counter: { include: { hostel: { select: { name: true, instituteId: true } }, phase: { select: { name: true } } } } }, orderBy: { counter: { name: 'asc' } } })
     res.json({ items: assignments.map(assignment => ({ ...assignment, canCheckOut: assignment.canCheckIn })) })
   })
+  staff.get('/arrival-queue', async (_req, res) => {
+    const staffProfile = await db.staffProfile.findUnique({ where: { userId: actor(res.locals).id }, select: { id: true } })
+    if (!staffProfile) throw problem('Staff profile not found.', 403)
+    const assignments = await db.counterStaffAssignment.findMany({
+      where: { staffId: staffProfile.id, canVerify: true, counter: { status: 'ACTIVE', phaseId: { not: null }, hostelId: { not: null } } },
+      select: { counter: { select: { id: true, phaseId: true, hostelId: true } } },
+    })
+    const scopes = assignments.flatMap(({ counter }) => counter.phaseId && counter.hostelId
+      ? [{ phaseId: counter.phaseId, bed: { room: { floor: { hostelId: counter.hostelId } } } }]
+      : [])
+    if (!scopes.length) return res.json({ items: [] })
+    const bookings = await db.studentBooking.findMany({
+      where: { status: 'CONFIRMED', cancelledAt: null, OR: scopes },
+      select: {
+        id: true, reference: true, phaseId: true, startsAt: true, endsAt: true,
+        student: { select: { registrationNo: true, user: { select: { name: true } } } },
+        phase: { select: { name: true, number: true } },
+        bed: {
+          select: {
+            label: true,
+            room: {
+              select: {
+                number: true,
+                floor: { select: { label: true, hostel: { select: { id: true, name: true } } } },
+              },
+            },
+          },
+        },
+        admission: { select: { state: true, checkedInAt: true } },
+        arrivalSlots: { where: { cancelledAt: null }, select: { slot: { select: { startsAt: true, endsAt: true } } }, take: 1 },
+      },
+      orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], take: 100,
+    })
+    res.json({ items: bookings.map(booking => ({ ...booking, hostel: booking.bed.room.floor.hostel })) })
+  })
   staff.get('/gate/operations/:idempotencyKey', async (req, res) => {
     const idempotencyKey = z.string().uuid().parse(req.params.idempotencyKey)
     const counterId = parse(passIdSchema, req.query.counterId)
@@ -1355,7 +1408,7 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
   staff.post('/readiness', limited, async (req, res) => {
     const input = parse(readinessInput, req.body)
     res.json(await write(async tx => {
-      const { staff: staffRecord, assignment } = await authorizedCounter(tx, actor(res.locals).id, parse(passIdSchema, req.body.counterId), 'canConfirmReadiness')
+      const { staff: staffRecord, assignment } = await authorizedCounter(tx, actor(res.locals).id, input.counterId, 'canConfirmReadiness')
       const phase = await tx.immersionPhase.findUnique({ where: { id: input.phaseId }, select: { id: true, eventId: true } })
       if (!phase || assignment.counter.phaseId !== phase.id) throw problem('Phase is outside the assigned counter.',403)
       const bed = input.bedId ? await tx.bed.findUnique({ where: { id: input.bedId }, include: { room: { include: { floor: true } } } }) : null
@@ -1391,13 +1444,13 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
     const input = parse(keyIssueInput.extend({ counterId: passIdSchema }).strict(), req.body)
     res.status(201).json(await write(async tx => {
       const { staff: staffRecord, assignment } = await authorizedCounter(tx, actor(res.locals).id, input.counterId, 'canIssueKeys')
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${input.idempotencyKey}))`
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.idempotencyKey}))`
       const replay = await tx.keyCustody.findUnique({ where: { idempotencyKey: input.idempotencyKey }, select: { id: true, keyAssetId: true, bookingId: true, admissionId: true, issuedById: true, counterId: true } })
       if (replay) {
         if (replay.keyAssetId !== input.keyAssetId || replay.bookingId !== input.bookingId || replay.admissionId !== input.admissionId || replay.issuedById !== staffRecord.id || replay.counterId !== input.counterId) throw problem('This key handover identifier was already used for a different operation.', 409)
         return { issued: true, custody: replay, replayed: true }
       }
-      await tx.$executeRaw`SELECT id FROM "KeyAsset" WHERE id=${input.keyAssetId} FOR UPDATE`
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.keyAssetId}))`
       const booking = await tx.studentBooking.findUnique({ where: { id: input.bookingId }, include: { bed: { include: { room: { include: { floor: true } } } } } })
       const admission = await tx.physicalAdmission.findFirst({ where: { id: input.admissionId, bookingId: input.bookingId, state: 'CHECKED_IN' } })
       const asset = await tx.keyAsset.findUnique({ where: { id: input.keyAssetId } })

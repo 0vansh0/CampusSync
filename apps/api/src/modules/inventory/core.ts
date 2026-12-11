@@ -10,11 +10,11 @@ export type Actor = Identity
 export function missing() { return new ApiError(404, 'INVENTORY_NOT_FOUND', 'Inventory record not found.') }
 export function conflict(message: string) { return new ApiError(409, 'INVENTORY_CONFLICT', message) }
 
-export function inventoryWrite<T>(db: PrismaClient, operation: (tx: Db) => Promise<T>) {
+export function inventoryWrite<T>(db: PrismaClient, operation: (tx: Db) => Promise<T>, options: { maxWait?: number; timeout?: number } = {}) {
   return db.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(94750261)`
     return operation(tx)
-  }, { maxWait: 8000, timeout: 30000 })
+  }, { maxWait: options.maxWait ?? 8000, timeout: options.timeout ?? 30000 })
 }
 
 export async function locate(db: Db, kind: InventoryKind, id: string): Promise<Target> {

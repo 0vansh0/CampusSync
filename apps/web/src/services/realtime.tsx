@@ -20,7 +20,7 @@ function normalizedPath(path: string) { return path.replace(/^\/immersion(?=\/)/
 function invalidateForEvent(queryClient: ReturnType<typeof useQueryClient>, userId: string, event: RealtimeEvent) {
   const adminPrefixes = ['/admin/bookings', '/admin/dashboard', '/admin/overview', '/admin/events', '/admin/arrival', '/admin/capacity']
   const studentExact = ['/student/bookings', '/student/phases', '/student/dashboard']
-  const staffPrefixes = ['/staff/arrival', '/staff/check-in', '/staff/check-out', '/staff/occupancy', '/staff/events', '/operations/staff/checkouts', '/operations/staff/housekeeping']
+  const staffPrefixes = ['/staff/arrival', '/staff/arrival-queue', '/staff/dashboard', '/staff/check-in', '/staff/check-out', '/staff/occupancy', '/staff/events', '/operations/staff/checkouts', '/operations/staff/housekeeping']
   void queryClient.invalidateQueries({ predicate: query => {
     const rawPath = queryPath(query, userId)
     if (!rawPath) return false
@@ -56,9 +56,15 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       setConnection(previous => ({ ...previous, state: 'connecting' }))
     }
     const onDisconnect = () => active && setConnection(previous => ({ ...previous, state: 'reconnecting' }))
-    const onConnectError = async () => {
+    const onConnectError = async (error: Error) => {
       if (!active) return
       setConnection(previous => ({ ...previous, state: 'reconnecting' }))
+      // A transient transport failure (offline browser, server restart, proxy
+      // interruption) does not mean the access token expired. Refreshing the
+      // HTTP session on every connect_error can clear a valid in-memory session
+      // when the API is temporarily unreachable, forcing the user out of the
+      // protected portal before Socket.IO can retry.
+      if (!/authentication required/i.test(error.message)) return
       if (sessionRefreshInFlight) return
       sessionRefreshInFlight = true
       const currentSocket = socket

@@ -1,0 +1,3 @@
+# Booking Concurrency Test Report — 12C.4
+
+Disposable run `cc3ffb80ac59` ran `tests/immersion.integration.test.ts`: 13/13 tests passed, including the existing two-student concurrent hold claim (one succeeds, one conflicts). Run `dd0401325244` also submitted a two-staff concurrent admission race; the database retained exactly one active admission for the booking. Both runs were isolated and cleaned after capturing census/evidence. The 10/50/100 contender tests, sex-category last-bed matrix, hold expiration races, waitlist, room-change/swap, emergency allocation, and key/checkout races remain untested. TX-01 remains OPEN.

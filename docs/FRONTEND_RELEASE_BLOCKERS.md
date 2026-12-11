@@ -1,21 +1,18 @@
-# Frontend Release Blockers — 11I.7
+# Frontend and Runtime Release Blockers — Milestone 11I.9 Update
 
-## P1 — must close before production-like staging
+Historical findings from 11I.7/11I.8 are retained. The isolated QA environment is now live and guarded, and several database suites pass; this does not close the runtime release gate.
 
-1. **Isolated integration environment not established.** The configured connection points to local `campussync`, not a `_qa`/`_test` database. Do not run seeding, integration mutations, or reset scripts against it.
-2. **Authenticated booking and concurrency not verified.** Hold recovery, category restrictions, confirmation recovery, last-bed contention and PostgreSQL integrity need current integration evidence.
-3. **Real-time portal synchronization not verified.** Admin/staff updates and missed-event recovery need independent authenticated browser contexts and a running API.
-4. **Physical staff workflows not verified.** QR verification, identity checks, readiness, check-in, key custody, checkout, and multi-counter conflicts need synthetic operational data and staff sessions.
-5. **Offline/account isolation not verified at runtime.** Cross-account IndexedDB, pending operation recovery, logout and permission revocation require authenticated browser tests.
+| ID | Severity | Reproduction | Root cause / modified files | Regression evidence | Status / limitation |
+|---|---|---|---|---|---|
+| R-01 | P1 | Keep admin reservation/dashboard and staff arrival queue open in separate browsers; confirm a QA student booking; observe all pages without refresh and time from commit | No verified runtime root cause yet. Outbox rollback behavior exists and passes, but prior review lacked browser evidence. No fix can be asserted. | `tests/realtime-outbox.integration.test.ts` 1/1 rollback pass; no multi-browser test | OPEN — no propagation measurement or UI proof |
+| R-02 | P1 | In isolated QA, perform check-in, shared key issue/transfer/return, one-roommate checkout, final checkout and room turnover in separate staff sessions | Runtime sequence was not exercised; no verified implementation defect/root cause. | Current integration suites do not cover this full path; no source fix claimed | OPEN — physical and custody evidence missing |
+| R-03 | P1 | Two independent eligible accounts request the same released bed, then confirm; inspect PostgreSQL claims and reservation rows | Integration cases cover idempotent holds/conflicts but not the required independent browser scenario. | Inventory 9/9 and immersion 13/13 PostgreSQL tests pass | OPEN — broader browser contention and non-overlap reuse unverified |
+| R-04 | P1 | Save issued pass, go offline, refresh, revoke/cancel/replace it, reconnect, switch account, inspect IndexedDB | Original vault was absent. Added `offline-pass-vault.ts`, `portals.tsx`, API institute metadata, and auth cleanup. | Eight Chromium IndexedDB assertions; pass metadata test in immersion suite | PARTIAL — actual UI save, issued QR, and revocation lifecycle not run; origin storage is inspectable |
+| R-05 | P2 | Request consent, register a browser subscription, send a sandbox push, click and verify route | Subscription persistence, permission flow, and provider absent/config not configured. Added only service worker handlers and path validation. | Push event unit tests 2/2 | OPEN — no provider, subscription API, consent, or delivery |
+| R-06 | P2 | Run `npm run qa:test:e2e`; inspect axe violations on authenticated student/admin/staff and login pages | Existing low-contrast colors and admin label/name mismatch. No appearance correction was included in this stabilization slice. | Playwright 6/10; four axe tests fail with measured nodes documented in `AUTHENTICATED_ACCESSIBILITY_REPORT.md` | OPEN — verified accessibility defects |
+| R-07 | P2 | Test camera permissions/scan/cleanup on Android/iOS and run keyboard/screen-reader flows | Physical device and assistive technology run not performed; no root cause established. | Browser-emulated scanner-specific tests not run | OPEN — NOT VERIFIED |
+| R-08 | P1 | Exercise waitlist offer races, authorized change/swap/emergency allocation, attachment IDOR, and operation lookup after staff assignment revocation | No full integrated runtime test in this turn. Added admin audited opaque-key recovery path in `router.ts` and `supervisor-operation-recovery.tsx`. | Pending-result/admin vs staff authorization tests included in immersion 13/13 | PARTIAL — committed-result, revocation and listed workflows remain unverified |
 
-These are evidence gaps, not asserted code vulnerabilities. They block a responsible staging decision because the milestone explicitly requires actual runtime verification.
+Resolved narrowly in this turn: the auth fixture census distinguishes canonical seed rooms from accumulated synthetic history; offline pass owner cleanup and online reconciliation were added; push handler path validation was added; an administrator supervisor recovery API/page was added. These implementation changes do not resolve the open runtime blockers above.
 
-## P2 — close before broad accessibility acceptance
-
-- Private route axe and keyboard flows, 200% text resize, dialog/focus audit, color contrast sampling, and manual screen-reader checks.
-- Physical iOS/Android camera/scanner and one-handed workflows.
-- Route-level transfer/Core Web Vitals measurements and cross-browser Firefox/WebKit/Edge verification.
-
-## Not a blocker in this test scope
-
-The verified 320 px login overflow was corrected and covered by a passing browser regression test. Public routes passed the current automated accessibility checks.
+Detailed evidence is in `CRITICAL_RUNTIME_TEST_REPORT.md`, `BOOKING_CONCURRENCY_TEST_REPORT.md`, `REALTIME_BROWSER_TEST_REPORT.md`, `PHYSICAL_OPERATIONS_TEST_REPORT.md`, `OFFLINE_PASS_REVOCATION_TESTS.md`, and `AUTHENTICATED_ACCESSIBILITY_REPORT.md`.

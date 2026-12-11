@@ -16,6 +16,14 @@ The repository had no Socket.IO server or client. The phase booking confirmation
 
 Outbox rows are durable and transactionally coupled to the booking state. Delivery is at-least-once: a process can emit and fail before recording `publishedAt`, so browser consumers deduplicate by outbox ID. When the socket reconnects, the client invalidates its active session-scoped queries to recover missed events. When realtime is unavailable, relevant booking, dashboard and phase availability queries poll every 20 seconds and refresh on window focus.
 
+## Milestone 12C.3 audit update
+
+The source trace confirms the booking/outbox transaction and the `domain:event` → targeted TanStack invalidation → protected API refetch design. The client has targeted administrator, student, and staff query prefixes. The service worker excludes `/api/` responses from caching. A staff expected-arrival endpoint and corresponding staff query invalidation were added for this milestone; it derives results from confirmed reservations scoped to active verification-capable counter assignments (hostel and phase), and separates expected arrivals from physical admissions.
+
+Runtime qualification: disposable browser run `79e26dedfbca` passed the core booking flow. An already-open admin reservation view and metric, assigned staff arrival queue, and another eligible student's bed availability updated without refresh. The unrelated authenticated student received zero domain events. One timing proxy sample is recorded separately. Earlier browser failures were harness setup/selector issues and are retained in the browser report.
+
+RTA-01 remains open because duplicate/out-of-order events, reconnect recovery, worker/API interruption recovery, broad scoped authorization cases, room changes/swaps, and a meaningful latency distribution were not executed. This single-instance QA run does not establish multi-instance readiness or exactly-once delivery.
+
 The API polls the outbox every 350 ms. This is a local low-volume implementation; production polling should be tuned against database load or moved to a dedicated worker when operational scale requires it.
 
 ## Multi-instance deployment

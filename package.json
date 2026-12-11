@@ -14,9 +14,9 @@
     "dev": "docker compose up -d --wait db && concurrently -k \"npm run dev -w @campussync/api\" \"npm run dev -w @campussync/web\"",
     "build": "npm run db:generate && npm run build --workspaces --if-present",
     "typecheck": "npm run db:generate && npm run typecheck --workspaces --if-present",
-    "test": "vitest run tests/password.test.ts tests/phase-engine.test.ts tests/arrival-validation.test.ts tests/checkout-lifecycle.test.ts tests/support-rules.test.ts tests/support-attachments.test.ts tests/auth-session.test.ts tests/route-metadata.test.ts tests/student-calendar.test.ts tests/student-availability-state.test.ts tests/i18n.test.ts tests/roommate-matching.test.ts tests/accommodation-eligibility.test.ts tests/worker-health.test.ts tests/offline-operation-isolation.test.ts tests/qa-safety.test.ts",
+    "test": "vitest run tests/password.test.ts tests/phase-engine.test.ts tests/arrival-validation.test.ts tests/checkout-lifecycle.test.ts tests/support-rules.test.ts tests/support-attachments.test.ts tests/auth-session.test.ts tests/route-metadata.test.ts tests/student-calendar.test.ts tests/student-availability-state.test.ts tests/i18n.test.ts tests/roommate-matching.test.ts tests/accommodation-eligibility.test.ts tests/worker-health.test.ts tests/offline-operation-isolation.test.ts tests/qa-safety.test.ts tests/service-worker-push.test.ts",
     "test:a11y": "playwright test -c playwright.config.ts",
-    "db:generate": "prisma generate --schema apps/api/prisma/schema.prisma",
+    "db:generate": "node scripts/prisma-generate.mjs",
     "db:migrate": "prisma migrate deploy --schema apps/api/prisma/schema.prisma",
     "db:migrate:dev": "prisma migrate dev --schema apps/api/prisma/schema.prisma",
     "db:reset:student-data:preview": "node --env-file-if-exists=.env --import tsx apps/api/prisma/reset-student-data.ts",
@@ -27,6 +27,12 @@
     "test:realtime": "node scripts/qa.mjs test:realtime",
     "test:inventory": "node scripts/qa.mjs test:inventory",
     "bench:inventory": "node --env-file=.env.qa --import tsx tests/inventory-benchmark.ts",
+    "qa:perf:read-smoke": "node --env-file=.env.qa --import tsx tests/performance/qa-read-smoke.mjs",
+    "qa:run": "node scripts/qa-run.mjs",
+    "qa:run:repeat": "node scripts/qa-run.mjs repeat",
+    "qa:run:clean": "node scripts/qa-run.mjs clean",
+    "qa:run:integration": "node scripts/qa-run.mjs run --suite integration",
+    "qa:run:e2e": "node scripts/qa-run.mjs run --suite e2e",
     "db:seed:immersions": "node --env-file-if-exists=.env --import tsx apps/api/prisma/seed-immersions.ts",
     "test:immersion": "node scripts/qa.mjs test:immersion",
     "lint": "eslint apps packages tests",
@@ -61,6 +67,15 @@
     "tsx": "^4",
     "typescript": "^5.9",
     "typescript-eslint": "^8.74.0",
-    "vitest": "^3"
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "engine.io-client": {
+      "ws": "8.23.1"
+    },
+    "exceljs@4.4.0": {
+      "unzipper": "0.12.5",
+      "uuid": "11.1.1"
+    }
   }
 }

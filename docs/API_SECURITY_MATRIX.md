@@ -1,34 +1,48 @@
-# API security test matrix
+# API Security Matrix — Milestone 12A
 
-Testing was limited to source inspection and non-mutating build/unit checks. No controlled account credentials or disposable PostgreSQL environment were supplied, and the configured DB is an existing non-QA database. Therefore dynamic authorization tests below are **NOT EXECUTED**, not passed.
+## Inventory method and limits
 
-| ID | Module / threat | Required permission | Test account / environment | Expected | Actual result | Pass/fail | Evidence / severity |
-|---|---|---|---|---|---|---|---|
-| AUTH-01 | Invalid login must not enumerate users | Anonymous | Not run; no DB | Generic 401 | Not executed; source returns generic credential error | Not run | `modules/auth.ts`; medium |
-| AUTH-02 | Valid student login/session | Student | Not run; no DB | Session created | Not executed | Not run | Requires isolated DB; high verification gap |
-| AUTH-03 | Refresh token replay | Any authenticated | Not run; no DB | Only one rotation succeeds | Source uses conditional updateMany; concurrency not executed | Not run | `modules/auth.ts`; high verification gap |
-| AUTH-04 | Production demo-user rejection | Demo identity | Not run in prod config | Login/refresh rejected | Source rejects `isDemo` when secure mode; no production API run | Not run | `modules/auth.ts`; high verification gap |
-| AUTH-05 | CSRF/origin protection | Anonymous/authenticated | Not run | Invalid origin/marker rejected | Source applies origin + custom header middleware | Not run | `modules/auth.ts`; medium verification gap |
-| AUTH-06 | Password recovery abuse/enumeration | Anonymous | N/A | Approved secure recovery or absent affordance | No recovery implementation found | Fail (feature absence) | Release/UI correctness gap; medium |
-| AUTHZ-01 | Student calls admin route | Student | Not run | 403 | Role middleware found | Not run | Dynamic API test required; high verification gap |
-| AUTHZ-02 | Staff accesses admin-only writes | Staff | Not run | 403 | Route-level ADMIN middleware observed on sampled inventory routes | Not run | Full route audit/probe required; high verification gap |
-| BOLA-01 | Change student ID in reservation read/write | Student A/B | Not run | Only owner may access | Ownership predicates present in sampled booking service | Not run | Tests required; high verification gap |
-| BOLA-02 | Change reservation ID for cancellation | Student A/B | Not run | Other owner denied | Service queries booking by event + student ID | Not run | `booking.ts`; high verification gap |
-| BOLA-03 | Change phase/immersion ID | Student | Not run | Eligibility and resource scope enforced | Source includes eligible student/phase predicates in sampled flows | Not run | Full route probes required; high verification gap |
-| BOLA-04 | Change hostel/room/bed ID | Staff/admin | Not run | Assignment/scope enforced | Selected code uses `staffHostel`, authorized counters and resource lookup | Not run | Full endpoints not dynamically tested; high |
-| BOLA-05 | Access another user's notification ID | Student A/B | Not run | 404/denied | Query combines signed-in user and authorized event predicate | Not run | `router.ts`; source-only review; medium |
-| BOLA-06 | Access support ticket / confidential complaint | Student/staff | Not run | Owner and assigned roles only | Not comprehensively tested | Not run | High privacy verification gap |
-| ELIG-01 | Student changes phase/eligibility | Student | Not run | Backend rejects unauthorized phase | Eligibility services inspected; no mutation test | Not run | High verification gap |
-| BOOK-01 | Duplicate student reservation | Student | Not run | Conflict | Application checks and exclusion constraints exist | Not run | PostgreSQL integration required; high |
-| BOOK-02 | Concurrent final-bed claims | Two students | Not run | At most one succeeds | No actual concurrent transaction test in this audit | Not run | Release blocker until isolated DB test |
-| BOOK-03 | Protected reserve / maintenance bypass | Student | Not run | Reject | Availability services inspect canonical operational view in sampled code | Not run | Endpoint matrix test required; high |
-| INV-01 | Guess/replay another student's room invitation | Student A/B | Not run | Reject unauthorized/expired invite | Token hash, intended/accepted identity and eligibility checks observed | Not run | `roommates.ts`; high verification gap |
-| PASS-01 | Altered/expired/revoked QR | Staff | Not run | Reject | Random token hash, active status, expiry and reservation state checked | Not run | `arrival.ts`; no runtime checks |
-| PASS-02 | Cross-phase/hostel admission | Staff | Not run | Reject | Assigned counter phase/hostel checks observed | Not run | Source only; high verification gap |
-| OPS-01 | Duplicate physical check-in/out | Staff | Not run | Idempotent or conflict, no duplicate occupancy | Not executed | Not run | Requires PostgreSQL/staff assignment; high |
-| FILE-01 | Malformed/oversized XLSX/CSV | Admin | Not run | Bounded rejection | Size/type/parser protections present; adversarial corpus not run | Not run | Medium verification gap |
-| NOTIF-01 | Read another user's notification | Student | Not run | Deny | Recipient predicate is used by read/update operations | Not run | Source only; medium |
-| DEV-01 | Demo clock route in production bundle | Public/admin | Local production build | No route/control code | After fix, `demo-clock` absent from JS bundle | Pass | Build string scan; informational resolved |
-| PWA-01 | Authenticated API cached by service worker | Any | Static inspection | Never cached | Worker bypasses `/api/` | Pass (source inspection only) | `public/sw.js`; no browser offline interception |
+The API is mounted in `apps/api/src/app.ts` under `/api`: `/inventory`, `/immersion`, `/support`, `/auth`, and the workspace root. Literal registrations are in `apps/api/src/modules/{auth,workspace,inventory,immersion,support}.ts`; some routes are generated from resource loops, so a source-line list is not equivalent to a complete runtime OpenAPI contract. Dynamic route families are identified below. The routes were not all individually probed; status labels explicitly reflect this.
 
-For all “Not run” rows, no attempt was made against the existing non-QA database. No direct API penetration scan was performed.
+The source scan recorded **202 literal route registrations** in [`API_ENDPOINT_INVENTORY_12A.md`](API_ENDPOINT_INVENTORY_12A.md). Some routes are generated by loops/constants and are not expanded. Entries list method, router object, module-local path, and source line. Router mount prefixes and broad middleware are summarized here. This is a source-derived inventory; it does not claim all routes were dynamically tested.
+
+## Shared controls
+
+| Route family | Authentication | Role/resource authorization | Validation / controls | Mutation/audit/test |
+|---|---|---|---|---|
+| `/api/auth/*` | Public login/refresh/logout endpoints with origin marker; protected identity path uses bearer | Database session and role identity | login schema, generic errors, 20 attempts/15 min; refresh rotates hashed token | session writes transactional; auth integration 9/9, not all recovery scenarios |
+| `/api/inventory/*` | router-level bearer auth | ADMIN plus staff assignment/student scopes by operation | Zod schemas; bounded JSON; rate limits on costly operations | inventory write transactions/audit; QA inventory 9/9 subset |
+| `/api/immersion/*` | router-level bearer auth | separate ADMIN, STUDENT, STAFF subrouters; resource ownership and counter checks in services | Zod parsing; 1 MiB JSON limit; operation rate limits | transactional `inventoryWrite`; immersion 13/13 subset |
+| `/api/support/*` | role/identity middleware | student ownership, assigned staff and admin routes | multipart limits/content validation; support rate limit | history/audit writes; only unit-level coverage in current pass |
+| `/api/*` workspace | router middleware and role-specific subrouters | ADMIN/STAFF/STUDENT resource-specific logic | per-endpoint schemas and bounded pagination/search in many routes | varied DB writes/audit; complete endpoint matrix not dynamically exercised |
+| `/api/health`, `/api/public/schedule` | public | public released schedule only | bounded event count; schedule projection | read-only; no private schedule data intended |
+
+## Consequential route families reviewed
+
+| Method/path family | Purpose | Permission boundary | Validation / data | Runtime evidence |
+|---|---|---|---|---|
+| `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout` | Authentication/session lifecycle | Public origin checks; refresh cookie; DB session on bearer operations | login schema, rate limiter, opaque refresh token | Auth suite 9/9; no full reset/recovery suite |
+| `GET /api/immersion/student/*` | Student profile, phases, bookings, eligibility | authenticated STUDENT; student derived from session | selected fields; ownership on resource endpoints | immersion suite only; full browser journey missing |
+| `POST /api/immersion/student/*hold*`, `*confirm*`, `*cancel*` | Hold/reservation lifecycle | authenticated STUDENT; server eligibility and ownership | strict request schemas, claim constraints | DB test subset passed; no independent multi-browser last-bed test |
+| `GET/POST /api/immersion/admin/*` | Admin event/academic/inventory/request management | ADMIN subrouter | schema/role guards; sensitive mutations audited selectively | partial integration only |
+| `GET/POST /api/immersion/staff/*`, `/operations/*` | Gate, admission, checkout, key custody | STAFF plus active assignment/counter/hostel checks | pass verification and operation-specific schema | no complete physical QA workflow |
+| `GET /api/immersion/admin/gate/operations/:idempotencyKey` | Supervisor operation recovery | ADMIN; requires counter and opaque idempotency UUID | narrow operation result; writes audit row | staff rejection/admin not-committed test in 13/13; committed/revoked assignment not tested |
+| `/api/inventory/*` | Hostel/room/bed, release, maintenance, bulk work | ADMIN or resource-scoped STAFF; student availability flow | request validation/pagination and write guard | 9/9 inventory suite, not every route |
+| `/api/support/*` | Tickets, attachments, staff task handling | owner, assignee, ADMIN scopes | multipart size/type limits; private download route | attachment BOLA/adversarial file tests absent |
+| `/api/*` reports, search, exports, audit | administrative data | ADMIN scope in route group; resource filters vary | bounded filters in sampled APIs | sensitive-field export and direct ID probes not executed |
+
+## Findings
+
+- No endpoint-by-endpoint runtime authorization matrix has been completed. This remains `AUTHZ-01` in `RELEASE_BLOCKERS.md`; source presence or a top-level role guard does not close resource-level checks.
+- `apps/api/src/app.ts` applies `express.json({limit:'12kb'})` after several routers, but the inventory, immersion and support routers install their own parsers/limits before their routes. Confirm any newly added router follows this pattern.
+- Public schedule selects released records only and projects academic rules to a safe subset; this was source-reviewed, not exhaustively field-tested.
+- Legacy `/groups` read/invitation routes and `RoommateGroup` models remain in source. Group proposal/consent/hold/confirm routes explicitly return 410; remaining group endpoints must not be presented as collective booking. This is a policy/maintenance risk, not proof that collective allocation is currently possible.
+- Rate limits are process-local `express-rate-limit` defaults unless external store configured; distributed production enforcement is not verified.
+
+Status: security architecture partly reviewed; comprehensive endpoint penetration test **BLOCKED** pending isolated role/resource fixtures and per-route direct API probes.
+
+## Milestone 12C.2 runtime update (2026-12-10)
+
+Source review still identifies 202 literal route registrations in `API_ENDPOINT_INVENTORY_12A.md`, plus routes expanded by loops and arrays. This is not a complete, route-by-route dynamically exercised contract. A disposable integration run (`480bfcaed0a3`) passed auth 9/9, inventory 9/9, immersion 13/13 and real-time outbox 1/1. The immersion workflow now checks a cross-student booking list, pass metadata, pass issuance and cancellation; foreign access returns no private pass/list data, consequential writes are rejected, and the owner's booking remains `CONFIRMED`. Inventory checks verify a staff assignment is limited to its assigned hostel and rejects direct out-of-scope detail identifiers. Existing tests also reject wrong roles and an out-of-scope staff event. See `RESOURCE_AUTHORIZATION_TEST_REPORT.md` and `STAFF_PERMISSION_SECURITY_TESTS.md`.
+
+Still not runtime-tested: a second-institute data set across search/filter/export/report/socket flows; restricted-administrator permission mutations; staff assignment revocation against an already authenticated session; private attachment and report download BOLA; real authenticated Socket.IO subscription attempts; exhaustive direct-ID probes across every resource family. AUTHZ-01 remains **OPEN**. No broad endpoint coverage claim is made.

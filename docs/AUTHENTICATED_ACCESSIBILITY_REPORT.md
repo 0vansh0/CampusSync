@@ -1,0 +1,7 @@
+# Authenticated Accessibility Report
+
+Historical Playwright run: ten tests, six passed and four failed. Student, administrator and staff scans reported contrast failures; the administrator scan also reported a label/content name mismatch. The approved login axe scan failed one contrast node. The public landing scan passed. Preserve those findings.
+
+Milestone 12C.5 reproduced authenticated contrast defects in isolated run `a83f5e674d9f`: all three portal scans failed. Examples were 4.48:1 for muted student breadcrumb/footer text, 4.34:1 for an admin keyboard hint and 2.56:1 for admin chart labels. The scan also caught transient fade states. Slate muted-text tokens were darkened modestly, and the scan now requests reduced motion and waits for the page transition to settle. Follow-up run `4a9071eea8ab` passed all three authenticated student/admin/staff portal scans. The historic admin accessible-name mismatch and login route were not independently demonstrated as corrected by that follow-up. Broader route/state coverage, keyboard testing and actual screen-reader testing remain outstanding. This is not a WCAG conformance claim.
+
+No legitimate violations were suppressed. This automated result is not a WCAG conformance claim. Manual keyboard testing of complete booking, check-in, checkout, and recovery workflows and actual screen-reader testing were not performed. Screen-reader/device availability was not established; classify as **NOT VERIFIED**.

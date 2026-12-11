@@ -88,7 +88,6 @@ async function academicFoundation() {
     for (const [studentId, semester, specialization] of [['demo-student-0001', 3, 'AICS'], ['demo-student-0002', 3, 'AICS'], ['demo-student-0003', 5, 'CSDA'], ['demo-student-0004', 5, 'CSDA']] as const) {
       const profile = await tx.studentProfile.findUnique({ where: { id: studentId }, select: { id: true, batchId: true } })
       if (!profile) continue
-      if (studentId === 'demo-student-0001') await tx.user.update({ where: { id: studentId }, data: { name: 'Vansh Raj' } })
       const phaseOneTester = studentId === 'demo-student-0003' || studentId === 'demo-student-0004'
       const targetProgrammeId = phaseOneTester ? 'demo-programme-bsc' : programmeId
       const targetBatchId = phaseOneTester ? 'demo-batch-bsc' : profile.batchId
@@ -193,8 +192,8 @@ async function decemberPhasePreview() {
   }).slice(0, 1330)
   if (available.length < 1330) throw new Error(`December phase inventory requires 1,330 conflict-free synthetic beds; found ${available.length}.`)
   const releaseBeds = available.map(bed => ({ bedId: bed.id, pool: 'GENERAL' as const, category: /girl|women/i.test(bed.room.floor.hostel.audience + ' ' + bed.room.floor.hostel.name) ? 'WOMEN' : 'MEN' }))
-  await inventoryWrite(db, tx => releasePhaseInventory(tx, admin, phase1.id, { beds: releaseBeds }))
-  await inventoryWrite(db, tx => releasePhaseInventory(tx, admin, phase2.id, { beds: releaseBeds }))
+  await inventoryWrite(db, tx => releasePhaseInventory(tx, admin, phase1.id, { beds: releaseBeds }), { timeout: 120_000 })
+  await inventoryWrite(db, tx => releasePhaseInventory(tx, admin, phase2.id, { beds: releaseBeds }), { timeout: 120_000 })
   const hostels = [
     { id: 'demo-raman', code: 'CVR', staffId: 'demo-staff-01' },
     { id: 'demo-kalam', code: 'KAL', staffId: 'demo-staff-02' },

@@ -30,7 +30,7 @@ export const slotInput = z.object({ phaseId: passIdSchema, hostelId: passIdSchem
   category: z.string().trim().max(80).nullable().optional(), notes: z.string().trim().max(1000).nullable().optional() }).strict().superRefine((value, ctx) => {
   if (new Date(value.startsAt) >= new Date(value.endsAt)) ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'Slot end must follow its start.' })
 })
-export const readinessInput = z.object({ phaseId: passIdSchema, bedId: passIdSchema.optional(), roomId: passIdSchema.optional(), status: z.enum(['READY','NOT_READY','BLOCKED']), reason: z.string().trim().min(3).max(500) }).strict()
+export const readinessInput = z.object({ counterId: passIdSchema, phaseId: passIdSchema, bedId: passIdSchema.optional(), roomId: passIdSchema.optional(), status: z.enum(['READY','NOT_READY','BLOCKED']), reason: z.string().trim().min(3).max(500) }).strict()
   .refine(value => (!!value.bedId !== !!value.roomId), { message: 'Choose exactly one room or bed.' })
 export const keyIssueInput = z.object({ bookingId: passIdSchema, keyAssetId: passIdSchema, admissionId: passIdSchema, acknowledged: z.literal(true), idempotencyKey: z.string().uuid(), notes: z.string().trim().max(500).default('') }).strict()
 export const checkInInput = z.object({ counterId: passIdSchema, token: z.string().min(30).max(100).optional(), bookingReference: z.string().trim().min(8).max(32).optional(),
@@ -58,7 +58,7 @@ export async function issueDigitalPass(db: Db, studentUserId: string, bookingId:
   const room = bed.room
   const floor = room.floor
   const passData = {
-    id: pass.id, reference: booking.reference, version, status: pass.status, issuedAt: pass.issuedAt.toISOString(), expiresAt: pass.expiresAt?.toISOString() ?? null,
+    id: pass.id, instituteId: floor.hostel.instituteId, reference: booking.reference, version, status: pass.status, issuedAt: pass.issuedAt.toISOString(), expiresAt: pass.expiresAt?.toISOString() ?? null,
     student: { name: student.user.name, rollNumber: student.registrationNo, programme: student.batch.programme.name,
       specialization: student.specializationCode, semester: student.semester?.name ?? null },
     immersion: { name: event.name, timezone: event.timezone }, phase: { name: phase.name, number: phase.number,
@@ -75,8 +75,8 @@ export async function issueDigitalPass(db: Db, studentUserId: string, bookingId:
 export async function passMetadata(db: PrismaClient, studentUserId: string, bookingId: string) {
   const pass = await db.digitalAllotmentPass.findFirst({ where: { bookingId, booking: { student: { userId: studentUserId } } },
     orderBy: { version: 'desc' }, select: { id: true, version: true, status: true, issuedAt: true, expiresAt: true, reason: true,
-      booking: { select: { reference: true, status: true, eventId: true, phase: { select: { name: true, accommodationStart: true, accommodationEnd: true } }, bed: { select: { label: true, room: { select: { number: true, floor: { select: { label: true, hostel: { select: { name: true } }, block: { select: { name: true } } } } } } } } } } } })
-  return pass
+      booking: { select: { reference: true, status: true, eventId: true, phase: { select: { name: true, accommodationStart: true, accommodationEnd: true } }, bed: { select: { label: true, room: { select: { number: true, floor: { select: { label: true, hostel: { select: { id: true, name: true, instituteId: true } }, block: { select: { name: true } } } } } } } } } } } })
+  return pass ? { ...pass, instituteId: pass.booking.bed.room.floor.hostel.instituteId } : null
 }
 
 export async function revokeBookingPasses(db: Db, bookingId: string, reason: string, now = businessNow()) {

@@ -28,3 +28,26 @@ Existing Playwright tests captured `test-results/campussync-login-en.png` and `t
 The final read-only QA census after suites ran found 1,003 student profiles, 2 admins, 5 staff, 6 hostels across Unspecified/Women/Men variants, 926 rooms, 2,633 beds, 24 booking records, 1 active hold, 12 invitations, 12 passes, no physical admissions, and 6 demo phases. These counts include test-generated records, not an initial clean seed or institutional data.
 
 Integration tests do not substitute for cross-browser reservation propagation or full physical check-in, key custody, offline, and mobile-device workflows. Those remain unverified.
+
+## Milestone 12C.1 disposable-run execution (2026-12-10)
+
+The 12C.1 lifecycle creates a new disposable PostgreSQL database, non-superuser role and Compose volume for each automated run; it does not use the persistent manual QA DB described by earlier rows above. The historical accumulated census and test results above are retained as evidence of the original SIM-01 problem.
+
+| Command / run | Result |
+|---|---|
+| `npm run qa:run:repeat -- --suite auth --students 8` | Exit 0; two distinct DBs (`0d5f5c53b8bf`, `a33b6bbafdb7`), auth 9/9 each, identical full baseline count map, per-run volume/container cleanup verified |
+| `npm run qa:run:integration -- --students 8` | Auth 9/9, inventory 9/9, immersion 13/13 passed; the realtime test initially failed because confirmation used actual time. Captured census and verified disposable cleanup. |
+| `npm run qa:run:integration -- --students 8` (`8a79d36e1f22`) | Exit 0; auth 9/9, inventory 9/9, immersion 13/13 and realtime outbox 1/1 passed in one isolated run. Baseline and post-test census captured; disposable container/volume cleanup verified. |
+| `npm run qa:run -- --suite realtime --students 8` | 1/1 passed after passing the same explicit test time into hold creation and confirmation. The forced transaction rollback left no confirmation outbox event. Cleanup verified. |
+| `npm run qa:run -- --suite browser-smoke --students 8` | 1/1 authenticated browser smoke passed: synthetic student login, `/student/overview`, profile 200, expected synthetic name, email and roll; census unchanged; cleanup verified. |
+| `npm run qa:run:e2e -- --students 8` | 6 passed, 4 failed; login and three authenticated portal axe scans found existing serious contrast violations (the administrator scan also found a label/name mismatch in the previous detailed report). API and web services used the disposable run. Cleanup verified. |
+
+During the first smoke attempt, the browser found `seed-immersions.ts` replacing the synthetic account name with a developer's real name. That override was removed. A concurrent quality run also caused the synthetic inventory-release transaction to exceed the default 30-second seed timeout; only the phase seed call now uses a 120-second limit. A subsequent fresh isolated browser run passed.
+
+The persistent manual `campussync_qa` database was independently checked before/after; it remained at 1,008 students, 14 hostels, 2,167 rooms, 6,753 beds, 58 bookings, 27 invitations, 27 passes, 0 admissions and 0 custody rows. See `QA_BASELINE_CENSUS.md` and `MILESTONE_12C_1_AUDIT.md`.
+
+## Milestone 11I.9 follow-up execution (2026-12-09)
+
+The audit reran suites through `scripts/qa.mjs` after verifying the database identity. The first pre-change baseline run of `npm run qa:test:integration` failed 8/9 because accumulated synthetic operation rooms inflated the test's broad institute room count to 620. `tests/auth.integration.test.ts` now counts canonical seed-format room numbers; the guarded rerun passed 9/9. This change does not delete the extra synthetic test rooms or alter database state.
+
+Current guarded results: `qa:test:inventory` PASS 9/9; `qa:test:immersion` PASS 13/13 (including supervisor recovery authorization and pass metadata institute scope); `qa:test:realtime` PASS 1/1 PostgreSQL outbox rollback test. Root unit tests passed 72/72, root lint passed, and root build/typecheck passed. A browser-based IndexedDB helper test passed owner scope, cross-account denial, cleanup, and expiry assertions. The current Playwright run completed 6/10; three authenticated axe scans and the login axe scan failed on contrast/label findings. It did not perform the requested cross-browser booking propagation or physical operation workflows.

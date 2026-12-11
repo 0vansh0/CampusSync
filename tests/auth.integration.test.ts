@@ -113,12 +113,15 @@ describe('authentication and role enforcement', () => {
       db.studentProfile.count({ where: { user: { isDemo: true } } }),
       db.user.count({ where: { role: 'ADMIN', isDemo: true } }),
       db.user.count({ where: { role: 'STAFF', isDemo: true } }),
-      db.room.findMany({ where: { floor: { hostel: { institute: { code: 'DEMO-IITP' } } } }, select: { capacity: true, _count: { select: { beds: true } } } }),
+      db.room.findMany({ where: { floor: { hostel: { institute: { code: 'DEMO-IITP' } } } }, select: { number: true, capacity: true, _count: { select: { beds: true } } } }),
     ])
+    // Integration suites can leave legitimate history-linked test rooms in
+    // the shared synthetic institute. Count only canonical seed room IDs here.
+    const seededRooms = rooms.filter(room => /^\d-\d{3}$/.test(room.number))
     const roomsPerFloor = Number(process.env.DEMO_ROOMS_PER_FLOOR ?? 40)
-    expect([hostels, admins, staff, rooms.length]).toEqual([3, 2, 5, roomsPerFloor * 15])
+    expect([hostels, admins, staff, seededRooms.length]).toEqual([3, 2, 5, roomsPerFloor * 15])
     expect(students).toBeGreaterThanOrEqual(Number(process.env.DEMO_STUDENTS ?? 1000))
-    expect(rooms.filter(room => room.capacity !== room._count.beds)).toEqual([])
-    expect(rooms.reduce((total, room) => total + room._count.beds, 0)).toBe(15 * (2 * Math.ceil(roomsPerFloor / 2) + 3 * Math.floor(roomsPerFloor / 2)))
+    expect(seededRooms.filter(room => room.capacity !== room._count.beds)).toEqual([])
+    expect(seededRooms.reduce((total, room) => total + room._count.beds, 0)).toBe(15 * (2 * Math.ceil(roomsPerFloor / 2) + 3 * Math.floor(roomsPerFloor / 2)))
   })
 })

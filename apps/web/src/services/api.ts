@@ -1,5 +1,6 @@
 import type { Session } from '@campussync/shared'
 import { create } from 'zustand'
+import { clearOfflinePassOwnerHint, clearOfflinePassesForOwner } from './offline-pass-vault'
 
 export type AuthStatus = 'INITIALIZING' | 'AUTHENTICATED' | 'UNAUTHENTICATED' | 'SERVICE_UNAVAILABLE'
 const localLogoutKey = 'campussync.local-logout'
@@ -154,9 +155,12 @@ export function login(input: { email: string; password: string }) {
 }
 
 export async function logout() {
-  const wasAuthenticated = !!useSession.getState().session
+  const currentUserId = useSession.getState().session?.user.id
+  const wasAuthenticated = !!currentUserId
   return withAuthLock(async () => {
     try { localStorage.setItem(localLogoutKey, '1') } catch { /* Ignore unavailable local storage. */ }
+    clearOfflinePassOwnerHint()
+    if (currentUserId) void clearOfflinePassesForOwner(currentUserId).catch(() => undefined)
     useSession.getState().setSession(null)
     if (wasAuthenticated) publishAuthTabMessage({ type: 'logout' })
     try { await request<void>('/auth/logout', { method: 'POST' }) }
