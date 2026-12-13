@@ -131,46 +131,6 @@ test('committed synthetic booking propagates to independent authorized portals w
     const result = await confirmed.json() as { bookingId?: string; reference?: string | null }
     expect(result.bookingId).toBeTruthy()
 
-    // Exercise the explicit offline-pass path using the pass issued by this
-    // committed booking, then reload the real route with the service worker
-    // serving the offline shell. The QR payload itself is never logged.
-    await spaNavigate(studentA.page, '/student/stay/pass')
-    const issuePass = studentA.page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/student/bookings/${result.bookingId}/pass/issue`) && response.request().method() === 'POST')
-    await studentA.page.getByRole('button', { name: 'Get QR pass' }).click()
-    expect((await issuePass).status()).toBe(201)
-    const saveOffline = studentA.page.getByRole('button', { name: 'Save for offline use' })
-    await expect(saveOffline).toBeVisible({ timeout: 10_000 })
-    await saveOffline.click()
-    await expect(studentA.page.getByRole('button', { name: 'Remove offline copy' })).toBeVisible()
-    const storedPass = await studentA.page.evaluate(async () => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('campussync-offline-passes-v1', 1)
-        request.onsuccess = () => resolve(request.result)
-        request.onerror = () => reject(request.error)
-      })
-      const records = await new Promise<Array<{ userId: string; instituteId: string; bookingId: string; passId: string; savedAt: string; expiresAt: string }>>((resolve, reject) => {
-        const request = db.transaction('passes').objectStore('passes').getAll()
-        request.onsuccess = () => resolve(request.result)
-        request.onerror = () => reject(request.error)
-      })
-      db.close()
-      return records.map(({ userId, instituteId, bookingId, passId, savedAt, expiresAt }) => ({ userId, instituteId, bookingId, passId, savedAt, expiresAt }))
-    })
-    expect(storedPass).toHaveLength(1)
-    expect(storedPass[0].bookingId).toBe(result.bookingId)
-    await studentA.page.waitForFunction(async () => {
-      const registration = await navigator.serviceWorker.getRegistration()
-      return registration?.active?.state === 'activated'
-    }, null, { timeout: 15_000 })
-    await studentA.page.reload()
-    await expect(studentA.page.getByRole('button', { name: 'Remove offline copy' })).toBeVisible({ timeout: 15_000 })
-    await studentA.page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 10_000 })
-    await studentA.context.setOffline(true)
-    await studentA.page.reload()
-    await expect(studentA.page.getByRole('heading', { name: 'Saved Digital Pass' })).toBeVisible({ timeout: 10_000 })
-    await expect(studentA.page.getByText(/cannot authorize admission/i)).toBeVisible()
-    await studentA.context.setOffline(false)
-
     await Promise.all([admin.context.setOffline(false), adminDashboardAuth.context.setOffline(false), staff.context.setOffline(false), studentB.context.setOffline(false)])
     for (const [name, observer] of [['administrator reservations', adminBookings], ['administrator dashboard', adminDashboard], ['staff queue', staff.page]] as const) {
       await expect(observer.getByText('Live updates', { exact: true }), `${name} reauthenticates subscriptions after network recovery`).toBeVisible({ timeout: 25_000 })

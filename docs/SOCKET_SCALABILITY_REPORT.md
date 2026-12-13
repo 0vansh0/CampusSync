@@ -1,5 +1,5 @@
-# Socket scalability report — Milestone 12C
+# Socket scalability report
 
-**Status: NOT RUN.** No concurrent Socket.IO client ramp, event fan-out test, cross-instance delivery test, reconnect storm, or event propagation latency measurement was performed. The current local architecture uses one API process with process-local real-time behavior; a shared multi-instance adapter has not been verified. The read-only HTTP smoke did not use sockets.
+The separate realtime browser regression passed in disposable run `ea3c1c7a998c`: one booking was rendered without manual refresh in administrator and assigned staff views, eligible Student B saw the bed unavailable, and an unrelated student received no private reservation event. The recorded outbox-created-to-render assertion proxy was 2,060 ms for one sample; it is not a browser paint timestamp and does not establish p95.
 
-Do not claim portal synchronization latency, connection capacity, or multi-instance scalability from this milestone. P1 browser propagation evidence remains open in `RELEASE_BLOCKERS.md`.
+No concurrent Socket.IO client ramp, sustained connection count, connection-establishment distribution, reconnect storm, multi-instance adapter, or socket memory scaling test was run. Only single API instance behavior was observed. The event/connection scalability target is UNVERIFIED; no horizontal scaling claim is made. See `docs/REALTIME_BROWSER_TEST_REPORT.md` for the browser run evidence.

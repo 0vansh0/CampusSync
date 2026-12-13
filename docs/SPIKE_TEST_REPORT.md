@@ -1,3 +1,3 @@
-# Spike test report — Milestone 12C
+# Spike test report
 
-**Status: BLOCKED / NOT RUN.** No sudden traffic spike or recovery curve was tested. The 10-VU read smoke is a short concurrent burst but is not a planned spike profile: there was no defined pre-spike baseline, peak arrival rate, duration, service saturation telemetry, or recovery observation. Do not interpret its request rate as spike capacity.
+No booking-opening spike or step-change arrival-rate test was executed. The one-shot ten-journey smoke and 50-worker read burst do not constitute a spike test. Login throughput, admission of booking traffic, overload/retry behavior, recovery time, outbox backlog under spike, and reservations preserved during overload are therefore UNVERIFIED. No claims about spike capacity are made. `LOAD-01` remains OPEN.

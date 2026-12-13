@@ -1,0 +1,42 @@
+name: Authorized Synthetic Browser Runtime
+
+on:
+  workflow_dispatch:
+    inputs:
+      authorize_synthetic_run:
+        description: Confirm this run is approved and uses only synthetic data
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-browser-runtime-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  runtime:
+    if: ${{ inputs.authorize_synthetic_run == true }}
+    environment: private-synthetic-runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+      - name: Pin npm
+        run: npm install --global npm@12.2.1
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run isolated realtime browser regression
+        env:
+          QA_EXTERNAL_DELIVERY: 'false'
+        run: npm run qa:run -- --suite realtime-browser --students 8

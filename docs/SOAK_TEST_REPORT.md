@@ -1,3 +1,3 @@
-# Soak test report — Milestone 12C
+# Soak test report
 
-**Status: BLOCKED / NOT RUN.** No sustained multi-hour workload was run. There are no measured long-duration memory trends, connection leaks, worker backlog behavior, or latency drift. The API was stopped after the bounded read smoke. A future soak test requires an isolated deterministic fixture and continuous monitoring with alert/abort thresholds.
+No sustained soak was executed. The longest measured read stage was approximately 14.8 seconds sequential; the bounded concurrency stages each lasted approximately 1.2–1.5 seconds. The mixed smoke lasted approximately 1.9 seconds. These are not soak durations. Memory growth, leaks, socket stability, job delay, hold cleanup, and latency degradation over 30/60 minutes remain UNMEASURED. `LOAD-01` remains OPEN.

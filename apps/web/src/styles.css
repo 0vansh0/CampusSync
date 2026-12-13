@@ -9,15 +9,15 @@
   --surface-elevated: #FFFFFF;
   --text-muted: #475569;
   --muted: #F1F5F9;
-  --border: #DCE3ED;
+  --border: #E2E8F0;
   --input: #FFFFFF;
-  --primary: #2563EB;
+  --primary: #03326E;
   --primary-foreground: #FFFFFF;
   --accent: #E0E7FF;
-  --focus: #2563EB;
-  --success: #16A34A;
-  --warning: #D97706;
-  --danger: #DC2626;
+  --focus: #03326E;
+  --success: #15803D;
+  --warning: #B45309;
+  --danger: #B91C1C;
   --information: #0284C7;
   --disabled: #E2E8F0;
   --overlay: rgb(15 23 42 / 55%);
@@ -70,6 +70,14 @@ input,
 select,
 textarea {
   font-family: var(--font-sans);
+}
+
+/* Legacy 10–11px microcopy was difficult to read on phones. Keep the existing
+   hierarchy and layout while ensuring labels and status text render at 12px. */
+[class~="text-[10px]"],
+[class~="text-[11px]"] {
+  font-size: 0.75rem;
+  line-height: 1.25rem;
 }
 
 :is(h1, h2, h3):not([class~="font-sans"]) {

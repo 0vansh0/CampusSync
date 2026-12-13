@@ -8,7 +8,11 @@ import { LanguagePreferenceSync } from './i18n/LanguagePreferenceSync'
 import { RealtimeProvider } from './services/realtime'
 import { AuthIsolation } from './services/AuthIsolation'
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+// Vite's build mode is the deployment boundary for the worker. QA runs keep
+// NODE_ENV=development for the API, but still build and preview the production
+// web app; import.meta.env.PROD follows NODE_ENV and incorrectly tree-shook
+// registration from that production bundle.
+if (import.meta.env.MODE === 'production' && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(error => {
     console.warn('CampusSync offline shell could not be registered.', error)
   })

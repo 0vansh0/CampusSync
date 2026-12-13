@@ -22,3 +22,7 @@ The same timing fields were collected for two further successful disposable brow
 | `4a9e86896402` | 1,724 ms | 1,662 ms | Passed after network recovery and duplicate/old event replay |
 
 Across the three observations (including the historical `79e26dedfbca` sample), sorted outbox-created-to-assertion proxies are 324, 1,039, and 1,724 ms. With the nearest-rank convention (`ceil(p*n)`), the descriptive p50 is 1,039 ms, p95 and p99 are both 1,724 ms, and min/max are 324/1,724 ms. For response-to-assertion proxies the values are 312, 1,023, and 1,662 ms; nearest-rank p50 1,023 ms, p95/p99 1,662 ms, min/max 312/1,662 ms. These are **n=3 observations**, not the required 30 independent samples. They are coarse, run-to-run, single-instance observations, not representative p95 evidence; the proposed p95 ≤ 2 seconds target therefore remains **unverified**. No sample is fabricated or imputed.
+
+## Milestone 12C.5B observation
+
+Run `572276cdcd52` recorded outbox `createdAt` 2026-12-11T09:15:22.386Z, confirmation response observed at 2026-12-11T09:15:22.406Z, and browser assertion completion at 2026-12-11T09:15:24.170Z. This adds one observation: outbox-created-to-assertion 1,784 ms; response-observed-to-assertion 1,764 ms. It does not increase the earlier comparable three-sample series because test setup, browser scenario, and clocks differ. It is one single-instance sample and cannot establish p95/p99 or verify the 30-sample target.

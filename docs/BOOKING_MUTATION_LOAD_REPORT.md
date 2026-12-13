@@ -1,0 +1,5 @@
+# Booking mutation load report
+
+Run `86b84507bcd4` exercised actual canonical API workflows with four distinct synthetic eligible students across male/female categories and both phases. Each student created an idempotency-keyed hold, confirmed that exact hold, retrieved the resulting Digital Pass, and read the reservation list. All 4 holds returned 201; all 4 confirmations returned 200. Outbox confirmation rows: 4/4 published after bounded reconciliation. Database census: 4 bookings, 4 pass records, 8 total outbox rows; overlap query returned zero conflicting confirmed bed pairs. Run cleanup verified.
+
+Nearest-rank confirmation latency (n=4): p50 592 ms, p95/p99 667 ms, max 667 ms. Hold latency (n=4): p50 362 ms, p95/p99 562 ms, max 562 ms. No business rejections or unexpected HTTP errors. Small sample count and one-shot concurrency make these exploratory only; target acceptance is not established. No hold-expiry, cancellation, waitlist allocation, protected inventory, duplicate retry, or concurrent last-bed mutation was run in this load test. Those correctness requirements remain independently open.

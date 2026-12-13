@@ -1,0 +1,153 @@
+# Milestone 12D.3 worktree manifest
+
+Source HEAD: `f259c5a15e43e825905cb096b03111136446806e`
+Working tree was already dirty before this milestone; this snapshot lists current status and does not attribute pre-existing modifications.
+
+## SHA-256 of 12D.3 artifacts
+
+4a1f92a8c07ea20719d9b2cc84d8cc9be6eeb23883877c1a44201c7d2c3a129b  scripts/db-protection.py
+c75aff0b7c113fcb59713af9df7c29373183e4d295df5565ab47549ee1715ea5  docs/MILESTONE_12D_3_AUDIT.md
+08e4d6ae35ea6c18b12891928286162779fd74872adb600893b6c2fdf5a21f7e  docs/DATABASE_BACKUP_RESTORE_REPORT.md
+d3eb3664cf642c31f63c23f46a4535dcee48c3b1bc5f2579f980d640c7030230  docs/DATABASE_BACKUP_GUIDE.md
+69e2dc45ef560b7884de50bbdc2895e2e25a135394bbf49c4f4a8ae37ac8bb3d  docs/DATABASE_RESTORE_GUIDE.md
+6c28a789f0f9a74f281e1e26c6376f739d58b714d92df845686ce7004b5ce373  docs/POST_RECOVERY_RECONCILIATION.md
+e4c7760eb391bb636e45e2e985828077fe9805cfac92b731f61121c02ad389c7  docs/DISASTER_RECOVERY_RUNBOOK.md
+029699e0a2c5c721c28de9a4b619bb1c9bcc0fd368967b01c64a9df8cf5314ff  docs/PRIVATE_STORAGE_RECOVERY.md
+cc8410156291e43fa4cf73b05ead57c9696d32dc8340a888d2112212c9788753  docs/RELEASE_BLOCKERS.md
+175c72185dbda0bc825b7830234e986a08d2dd012f88d8d8dc47798a52fb9622  docs/FINAL_RELEASE_BLOCKER_REGISTER.md
+
+## Full current `git status --short` snapshot
+
+```text
+ M .gitignore
+ M README.md
+ M apps/api/prisma/qa-run-fixtures.ts
+ M apps/api/prisma/schema.prisma
+ M apps/api/src/app.ts
+ M apps/api/src/config/env.ts
+ M apps/api/src/modules/auth.ts
+ M apps/api/src/modules/workspace.ts
+ M apps/api/src/server.ts
+ M apps/web/src/components/ui/button.tsx
+ M apps/web/src/features/auth/landing.tsx
+ M apps/web/src/features/auth/public.tsx
+ M apps/web/src/features/immersion/student-accommodation.tsx
+ M apps/web/src/layouts/workspace.tsx
+ M apps/web/src/main.tsx
+ M apps/web/src/routes/app.tsx
+ M apps/web/src/styles.css
+ M docs/ACCESSIBILITY_REMEDIATION_REPORT.md
+ M docs/CROSS_ACCOUNT_SECURITY_TESTS.md
+ M docs/DATABASE_PERFORMANCE_AUDIT.md
+ M docs/DEPENDENCY_SECURITY_AUDIT.md
+ M docs/FAILURE_RECOVERY_TEST_REPORT.md
+ M docs/FINAL_LOAD_TEST_RECONCILIATION.md
+ M docs/LOAD_TEST_ENVIRONMENT.md
+ M docs/LOAD_TEST_REPORT.md
+ M docs/OFFLINE_PASS_LIFECYCLE_TEST_REPORT.md
+ M docs/OFFLINE_PASS_REVOCATION_TESTS.md
+ M docs/PERFORMANCE_BASELINE.md
+ M docs/PERFORMANCE_OPTIMIZATION_RESULTS.md
+ M docs/PRISMA_WINDOWS_BUILD_FIX.md
+ M docs/PRODUCTION_CAPACITY_RECOMMENDATIONS.md
+ M docs/REALTIME_BROWSER_TEST_REPORT.md
+ M docs/REALTIME_PROPAGATION_LATENCY.md
+ M docs/RELEASE_BLOCKERS.md
+ M docs/SERVICE_WORKER_SECURITY_AUDIT.md
+ M docs/SOAK_TEST_REPORT.md
+ M docs/SOCKET_SCALABILITY_REPORT.md
+ M docs/SPIKE_TEST_REPORT.md
+ M docs/STRESS_TEST_REPORT.md
+ M docs/WEB_PUSH_DELIVERY_TEST_REPORT.md
+ M docs/asset-permission-register.md
+ M eslint.config.mjs
+ M package.json
+ M playwright.config.ts
+ M scripts/qa-run.mjs
+ M tests/a11y/realtime-booking.spec.ts
+?? .dockerignore
+?? .env.production.example
+?? .env.staging.example
+?? apps/api/Dockerfile
+?? apps/api/prisma/container-init/
+?? apps/api/prisma/migrations/20261211120000_background_worker_heartbeat/
+?? apps/api/src/middleware/request-profiler.ts
+?? apps/api/src/worker.ts
+?? apps/web/Dockerfile
+?? apps/web/nginx/
+?? apps/web/src/components/ui/RouteErrorBoundary.tsx
+?? docker-compose.production.yml
+?? docker-compose.staging.yml
+?? docs/12D_1B_WORKTREE_MANIFEST.md
+?? docs/12D_2_WORKTREE_MANIFEST.md
+?? docs/12D_3_WORKTREE_MANIFEST.md
+?? docs/API_BENCHMARK_METHODOLOGY.md
+?? docs/API_PERFORMANCE_REGRESSION_TESTS.md
+?? docs/API_REQUEST_PROFILING_REPORT.md
+?? docs/BOOKING_MUTATION_LOAD_REPORT.md
+?? docs/CONNECTION_POOL_ANALYSIS.md
+?? docs/CONTAINER_BUILD_REPORT.md
+?? docs/CONTAINER_DEPLOYMENT_GUIDE.md
+?? docs/CONTAINER_SECURITY_AUDIT.md
+?? docs/CONTAINER_SMOKE_TEST_REPORT.md
+?? docs/DATABASE_BACKUP_GUIDE.md
+?? docs/DATABASE_BACKUP_POLICY.md
+?? docs/DATABASE_BACKUP_RESTORE_REPORT.md
+?? docs/DATABASE_MIGRATION_AND_ROLLBACK.md
+?? docs/DATABASE_PROTECTION_ARCHITECTURE.md
+?? docs/DATABASE_QUERY_EXECUTION_PLANS.md
+?? docs/DATABASE_RESTORE_GUIDE.md
+?? docs/DATABASE_ROLE_VERIFICATION.md
+?? docs/DISASTER_RECOVERY_RUNBOOK.md
+?? docs/ENVIRONMENT_CONFIGURATION.md
+?? docs/FINAL_APPLICATION_REAUDIT.md
+?? docs/FINAL_RELEASE_BLOCKER_REGISTER.md
+?? docs/FRONTEND_ARCHITECTURE_REFACTOR.md
+?? docs/FRONTEND_COMPONENT_INVENTORY.md
+?? docs/FRONTEND_DESIGN_SYSTEM.md
+?? docs/FRONTEND_RELEASE_GAPS.md
+?? docs/INFRASTRUCTURE_TELEMETRY_REPORT.md
+?? docs/INITIAL_RELEASE_SCOPE.md
+?? docs/INSTITUTIONAL_ASSET_PERMISSIONS.md
+?? docs/ISOLATED_LINUX_BUILD_GUIDE.md
+?? docs/LIGHTHOUSE_PERFORMANCE_REPORT.md
+?? docs/LOCALIZATION_COVERAGE_REPORT.md
+?? docs/MILESTONE_12C_5B_AUDIT.md
+?? docs/MILESTONE_12C_6B_AUDIT.md
+?? docs/MILESTONE_12C_6_AUDIT.md
+?? docs/MILESTONE_12C_7_AUDIT.md
+?? docs/MILESTONE_12C_8_AUDIT.md
+?? docs/MILESTONE_12D_1B_AUDIT.md
+?? docs/MILESTONE_12D_1_AUDIT.md
+?? docs/MILESTONE_12D_2_AUDIT.md
+?? docs/MILESTONE_12D_3_AUDIT.md
+?? docs/MOBILE_USABILITY_REPORT.md
+?? docs/NETWORK_SECURITY_TEST_PLAN.md
+?? docs/POINT_IN_TIME_RECOVERY_GUIDE.md
+?? docs/POST_RECOVERY_RECONCILIATION.md
+?? docs/PRIVATE_STORAGE_RECOVERY.md
+?? docs/PRODUCTION_ARCHITECTURE.md
+?? docs/PRODUCTION_NETWORK_ARCHITECTURE.md
+?? docs/REVERSE_PROXY_CONFIGURATION.md
+?? docs/SECRETS_MANAGEMENT.md
+?? docs/SECURITY_CLOSURE_MATRIX.md
+?? docs/SECURITY_HEADERS_AUDIT.md
+?? docs/SERVICE_WORKER_CONTROL_DIAGNOSTICS.md
+?? docs/SESSION_AND_PROXY_SECURITY.md
+?? docs/STAGING_READINESS_DECISION.md
+?? docs/STAGING_VALIDATION_PLAN.md
+?? docs/TLS_CONFIGURATION_GUIDE.md
+?? docs/TRANSACTION_INTEGRITY_CLOSURE_MATRIX.md
+?? docs/WORKER_ARCHITECTURE.md
+?? docs/WORKER_HEALTH_AND_RECOVERY.md
+?? docs/WORKER_LEASE_RECOVERY_TESTS.md
+?? scripts/__pycache__/
+?? scripts/container-migrate.sh
+?? scripts/db-protection.py
+?? tests/a11y/offline-pass-lifecycle.spec.ts
+?? tests/a11y/student-mobile-navigation.spec.ts
+?? tests/performance/qa-mixed-load.mjs
+?? tests/performance/qa-read-benchmark.mjs
+```
+
+The manifest file itself is untracked and included in the status snapshot above; its own hash is intentionally omitted to avoid a recursive self-hash.

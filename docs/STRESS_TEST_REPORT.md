@@ -1,5 +1,5 @@
-# Stress test report — Milestone 12C
+# Stress test report
 
-**Status: BLOCKED / NOT RUN.** No controlled stress ramp to saturation was performed. The available QA stack is one local API process and PostgreSQL container; no reliable arrival-rate generator or resource monitoring harness was configured. An abrupt stress test against this shared synthetic QA state could trigger rate limits, consume worker capacity, or create persistent fixture pollution without producing useful capacity evidence.
+No staged stress test was executed. The only high concurrency evidence is the existing read benchmark’s 50-worker bounded burst (200 profile/dashboard requests; 50 achieved in-flight; zero failures). It does not include booking mutations, realistic arrival rates, socket connection load, saturation ramp, or sustained traffic. 100/250/500/1,000/1,500/2,000-user stages were not run.
 
-Prerequisites: clean deterministic isolated fixture, controlled workload generator, API/DB CPU-memory-pool telemetry, explicit stop thresholds, and verified cleanup. No stress capacity or saturation point is claimed.
+Reason for stop: measured host free RAM was approximately 0.79 GiB and Docker is capped at 3.50 GiB; API, database, build and load generator share this host. Avoiding higher uncontrolled traffic was a safety decision. There is no measured first-failure load point. `LOAD-01` remains OPEN; capacity is not established.

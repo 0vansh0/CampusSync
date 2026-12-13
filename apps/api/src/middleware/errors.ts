@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler } from 'express'
 import { Prisma } from '@prisma/client'
+import { errorCategory, log } from '../modules/observability/logger.js'
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -10,6 +11,7 @@ export class ApiError extends Error {
 export const handleError: ErrorRequestHandler = (error, _request, response, next) => {
   if (response.headersSent) return next(error)
   if (error instanceof ApiError) {
+    if (error.status >= 500) log('error', 'http.request.failed', { status: error.status, errorCategory: 'ApiError' })
     response.status(error.status).json({ error: { code: error.code, message: error.message } })
     return
   }
@@ -36,6 +38,6 @@ export const handleError: ErrorRequestHandler = (error, _request, response, next
     response.status(status).json({ error: { code: 'INVALID_BODY', message: 'Invalid request body.' } })
     return
   }
-  console.error('Request failed', error instanceof Error ? error.name : 'Unknown error')
+  log('error', 'http.request.failed', { status: 500, errorCategory: errorCategory(error) })
   response.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'The service could not complete the request.' } })
 }

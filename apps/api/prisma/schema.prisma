@@ -13,6 +13,7 @@ enum Role {
   STAFF
 }
 
+
 enum CommunicationChannel {
   IN_APP
   EMAIL
@@ -60,6 +61,7 @@ model User {
   supportMessages                  SupportMessage[]        @relation("SupportMessageAuthor")
   supportHistory                   SupportTicketHistory[]  @relation("SupportHistoryActor")
   uploadedSupportAttachments      SupportAttachment[]
+  assistantConversations          AssistantConversation[]
 
   @@index([role])
 }
@@ -163,6 +165,32 @@ model Institute {
   studentImports StudentImport[]
   maintenanceDepartments MaintenanceDepartment[]
   stayFeedback         StayFeedback[]
+  assistantConversations AssistantConversation[]
+}
+
+model AssistantConversation {
+  id          String             @id @default(cuid())
+  userId      String
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  instituteId String
+  institute   Institute          @relation(fields: [instituteId], references: [id], onDelete: Cascade)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  messages    AssistantMessage[]
+
+  @@index([userId, instituteId, updatedAt])
+}
+
+model AssistantMessage {
+  id             String              @id @default(cuid())
+  conversationId String
+  conversation   AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String
+  content        String              @db.VarChar(6000)
+  reply          Json?
+  createdAt      DateTime            @default(now())
+
+  @@index([conversationId, createdAt])
 }
 
 model Programme {
@@ -2271,4 +2299,15 @@ model ImmersionCommand {
   createdAt DateTime @default(now())
 
   @@unique([eventId, actorId, key])
+}
+
+model WorkerHeartbeat {
+  id               String   @id
+  instanceId       String
+  startedAt        DateTime @db.Timestamptz(3)
+  heartbeatAt      DateTime @db.Timestamptz(3)
+  lastJobSuccessAt DateTime?
+  lastFailureCode  String?
+  status           String
+  leaseUntil       DateTime @db.Timestamptz(3)
 }

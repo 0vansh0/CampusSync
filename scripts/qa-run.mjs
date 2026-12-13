@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import net from 'node:net'
+import { totalmem } from 'node:os'
 import { resolve, sep } from 'node:path'
-import { spawnSync } from 'node:child_process'
 
 const root = process.cwd()
 const runsRoot = resolve(root, '.qa-runs')
@@ -22,7 +23,7 @@ function parseArgs(values) {
     else if (value === '--students') parsed.students = Number(values[++index])
     else throw new Error(`Unknown option: ${value}`)
   }
-  if (!['auth', 'inventory', 'immersion', 'operations', 'realtime', 'realtime-browser', 'integration', 'e2e', 'browser-smoke', 'authenticated-a11y', 'all'].includes(parsed.suite)) throw new Error('Suite must be auth, inventory, immersion, operations, realtime, realtime-browser, integration, e2e, browser-smoke, authenticated-a11y or all.')
+  if (!['auth', 'inventory', 'immersion', 'operations', 'realtime', 'realtime-browser', 'offline-pass', 'performance', 'mixed-load', 'integration', 'e2e', 'browser-smoke', 'authenticated-a11y', 'assistant', 'assistant-e2e', 'all'].includes(parsed.suite)) throw new Error('Suite must be auth, inventory, immersion, operations, realtime, realtime-browser, offline-pass, performance, mixed-load, integration, e2e, browser-smoke, authenticated-a11y, assistant, assistant-e2e or all.')
   if (!Number.isInteger(parsed.repeat) || parsed.repeat < 1 || parsed.repeat > 2) throw new Error('--repeat must be 1 or 2; repeatability runs are capped at two fresh databases.')
   if (!Number.isInteger(parsed.students) || parsed.students < 8 || parsed.students > 5000) throw new Error('--students must be an integer from 8 to 5000.')
   return parsed
@@ -75,6 +76,94 @@ async function waitForPort(port, timeoutMs = 30_000) {
   throw new Error(`Disposable PostgreSQL host port ${port} did not become reachable.`)
 }
 
+async function waitForHttp(url, timeoutMs = 45_000) {
+  const deadline = Date.now() + timeoutMs
+  let lastError = null
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url)
+      if (response.ok) return
+    } catch (error) { lastError = error }
+    await new Promise(resolveWait => setTimeout(resolveWait, 300))
+  }
+  throw new Error(`QA API did not become healthy: ${lastError instanceof Error ? lastError.name : 'health check timed out'}`)
+}
+
+async function runPerformanceSuite(run, benchmarkFile = 'qa-read-benchmark.mjs', artifactPrefix = 'performance') {
+  const logPath = resolve(run.directory, `${artifactPrefix}-api.log`)
+  const log = await import('node:fs').then(fs => fs.createWriteStream(logPath, { flags: 'a' }))
+  const api = spawn(process.execPath, ['--import', 'tsx', 'apps/api/src/server.ts'], { cwd: root, env: { ...process.env, ...run.env, QA_PERF_PROFILE: 'true' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  api.stdout.pipe(log)
+  api.stderr.pipe(log)
+  const databaseSamples = []
+  let databaseSampleTimer
+  const sampleDatabaseContainer = () => {
+    const containers = exec('docker', composeArgs(run.envFile, run.project, ['ps', '--quiet', 'qa-run-db']), { env: { ...process.env, ...run.env } })
+    const ids = containers.stdout.split(/\r?\n/).filter(Boolean)
+    if (containers.status !== 0 || !ids.length) return
+    const stats = exec('docker', ['stats', '--no-stream', '--format', '{{json .}}', ...ids])
+    if (stats.status !== 0) return
+    for (const line of stats.stdout.split(/\r?\n/).filter(Boolean)) {
+      try { databaseSamples.push(JSON.parse(line)) } catch { /* malformed docker stats sample is not evidence */ }
+    }
+  }
+  try {
+    await waitForHttp(`${run.env.QA_API_ORIGIN}/api/health`)
+    sampleDatabaseContainer()
+    databaseSampleTimer = setInterval(sampleDatabaseContainer, 1000)
+    const result = await new Promise((resolveResult, rejectResult) => {
+      const benchmark = spawn(process.execPath, [`tests/performance/${benchmarkFile}`], { cwd: root, env: { ...process.env, ...run.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      let stdout = ''
+      let stderr = ''
+      benchmark.stdout.on('data', chunk => { stdout += chunk; process.stdout.write(chunk) })
+      benchmark.stderr.on('data', chunk => { stderr += chunk; process.stderr.write(chunk) })
+      benchmark.once('error', rejectResult)
+      benchmark.once('exit', code => code === 0 ? resolveResult({ stdout, stderr }) : rejectResult(new Error(`Performance benchmark exited ${code}; ${redact(stderr, run.env).slice(-1000)}`)))
+    })
+    await writeLog(run.directory, 'performance-benchmark.log', result.stdout + result.stderr, run.env)
+  } finally {
+    if (databaseSampleTimer) clearInterval(databaseSampleTimer)
+    sampleDatabaseContainer()
+    if (api.exitCode === null) api.kill('SIGTERM')
+    await new Promise(resolveExit => {
+      if (api.exitCode !== null) resolveExit()
+      else { api.once('exit', resolveExit); setTimeout(() => { if (api.exitCode === null) api.kill('SIGKILL') }, 5000).unref() }
+    })
+    await new Promise(resolveEnd => log.end(resolveEnd))
+    const logText = await readFile(logPath, 'utf8')
+    const requestProfiles = logText.split(/\r?\n/).filter(line => line.startsWith('[qa-perf] ')).map(line => JSON.parse(line.slice('[qa-perf] '.length)))
+    const processProfiles = logText.split(/\r?\n/).filter(line => line.startsWith('[qa-perf-process] ')).map(line => JSON.parse(line.slice('[qa-perf-process] '.length)))
+    const percentile = (values, p) => { const sorted = [...values].sort((a, b) => a - b); return sorted.length ? sorted[Math.max(0, Math.ceil(sorted.length * p) - 1)] : null }
+    const byRoute = Object.groupBy(requestProfiles, item => `${item.method} ${item.path}`)
+    const summarized = Object.fromEntries(Object.entries(byRoute).map(([route, rows]) => [route, {
+      n: rows.length, serverDurationP50Ms: percentile(rows.map(row => row.serverDurationMs), .5), serverDurationP95Ms: percentile(rows.map(row => row.serverDurationMs), .95),
+      averageAuthJwtMs: rows.reduce((sum, row) => sum + (row.phasesMs['auth.jwtVerify'] ?? 0), 0) / rows.length,
+      averageAuthSessionLookupMs: rows.reduce((sum, row) => sum + (row.phasesMs['auth.sessionLookup'] ?? 0), 0) / rows.length,
+    }]))
+    const system = {
+      samples: processProfiles.length,
+      averageCpuUserMsPerSample: processProfiles.length ? processProfiles.reduce((sum, row) => sum + row.cpuUserMs, 0) / processProfiles.length : null,
+      averageCpuSystemMsPerSample: processProfiles.length ? processProfiles.reduce((sum, row) => sum + row.cpuSystemMs, 0) / processProfiles.length : null,
+      peakRssBytes: processProfiles.length ? Math.max(...processProfiles.map(row => row.rssBytes)) : null,
+      peakHeapUsedBytes: processProfiles.length ? Math.max(...processProfiles.map(row => row.heapUsedBytes)) : null,
+      eventLoopP95MsMax: processProfiles.length ? Math.max(...processProfiles.map(row => row.eventLoopP95Ms)) : null,
+      methodology: 'One-second process samples over the benchmark/API lifetime; CPU figures are per interval, not utilization percentages.',
+    }
+    const dockerCpu = databaseSamples.map(sample => Number(String(sample.CPUPerc ?? '').replace('%', ''))).filter(Number.isFinite)
+    const dockerMemory = databaseSamples.map(sample => String(sample.MemUsage ?? '')).filter(Boolean)
+    const dockerMemoryUsed = dockerMemory.map(value => Number(value.split('/')[0].replace(/[^0-9.]/g, ''))).filter(Number.isFinite)
+    const dockerMemoryUnit = dockerMemory[0]?.split('/')[0].replace(/[0-9.\s]/g, '') ?? null
+    const databaseRuntime = {
+      samples: databaseSamples.length, cpuPercentP50: percentile(dockerCpu, .5), cpuPercentP95: percentile(dockerCpu, .95), cpuPercentMax: dockerCpu.length ? Math.max(...dockerCpu) : null,
+      memoryUsedMax: dockerMemoryUsed.length ? Math.max(...dockerMemoryUsed) : null, memoryUnit: dockerMemoryUnit,
+      daemonMemoryBytes: exec('docker', ['info', '--format', '{{.MemTotal}}']).stdout.trim() || null,
+      hostMemoryBytes: totalmem(), methodology: 'One-second docker stats samples for the run-owned PostgreSQL container. Memory max is the numeric component with the reported unit; no samples are inferred.',
+    }
+    await writeFile(resolve(run.artifacts, `${artifactPrefix}-api-request-profiling.json`), JSON.stringify({ requestCount: requestProfiles.length, byRoute: summarized, apiProcess: system }, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })
+    await writeFile(resolve(run.artifacts, `${artifactPrefix}-database-runtime.json`), JSON.stringify(databaseRuntime, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })
+  }
+}
+
 async function verifyRunDatabase(run) {
   const deadline = Date.now() + 30_000
   let last = null
@@ -122,6 +211,7 @@ async function makeRun(suite, ordinal, students) {
   const bootstrapPassword = randomBytes(32).toString('hex')
   const appSecret = randomBytes(48).toString('hex')
   const demoPassword = randomBytes(24).toString('base64url')
+  const sourceRevision = exec('git', ['rev-parse', 'HEAD'])
   const env = {
     QA_ENVIRONMENT: 'disposable', QA_TESTS_ALLOWED: 'true', QA_TEST_RUN_ID: runId,
     QA_DISPOSABLE_AUTHORIZATION: `DISPOSABLE-${runId}`,
@@ -133,7 +223,9 @@ async function makeRun(suite, ordinal, students) {
     ACCESS_TOKEN_SECRET: appSecret, DEMO_SEED: 'true', DEMO_PASSWORD: demoPassword,
     DEMO_STUDENTS: String(students), DEMO_ROOMS_PER_FLOOR: '40', DEMO_IMMERSION_LEAD_DAYS: '21',
     SUPPORT_ATTACHMENT_DIR: `var/qa-runs/${runId}/support-attachments`, QA_EXTERNAL_DELIVERY: 'false',
-    QA_ARTIFACT_DIR: artifacts, QA_FIXTURE_VERSION: '12c1-v1',
+    QA_ARTIFACT_DIR: artifacts, QA_FIXTURE_VERSION: '12e3a4b-v1',
+    QA_ASSISTANT_CROSS_INSTITUTE: ['assistant', 'assistant-e2e'].includes(suite) ? 'true' : 'false',
+    QA_SOURCE_REVISION: sourceRevision.status === 0 ? sourceRevision.stdout.trim() : 'unavailable',
   }
   const envFile = resolve(directory, 'compose.env')
   const composeEnv = Object.entries({ QA_DB_PORT: env.QA_DB_PORT, QA_DB_USER: env.QA_DB_USER, QA_DB_PASSWORD: env.QA_DB_PASSWORD, QA_DATABASE_NAME: env.QA_DATABASE_NAME, QA_BOOTSTRAP_USER: bootstrapUser, QA_BOOTSTRAP_PASSWORD: bootstrapPassword })
@@ -152,8 +244,8 @@ async function makeRun(suite, ordinal, students) {
   return { runId, project, directory, artifacts, envFile, env, manifest }
 }
 
-async function step(run, name, command, args, quiet = false) {
-  const result = exec(command, args, { env: { ...process.env, ...run.env } })
+async function step(run, name, command, args, quiet = false, envOverrides = {}) {
+  const result = exec(command, args, { env: { ...process.env, ...run.env, ...envOverrides } })
   await writeLog(run.directory, `${name}.log`, result.stdout + result.stderr, run.env)
   process.stdout.write(`${name}: ${result.status === 0 ? 'PASS' : 'FAIL'}${quiet ? '' : `${result.stdout ? `\n${redact(result.stdout, run.env).slice(-3500)}` : ''}${result.stderr ? `\n${redact(result.stderr, run.env).slice(-2000)}` : ''}`}\n`)
   if (result.status !== 0) throw new Error(`${name} exited ${result.status}.`)
@@ -175,10 +267,12 @@ const suites = {
   immersion: ['tests/immersion.integration.test.ts'],
   operations: ['tests/physical-operations.integration.test.ts'],
   realtime: ['tests/realtime-outbox.integration.test.ts'],
+  assistant: ['tests/assistant.integration.test.ts'],
 }
 
 function selectedSuites(name) {
   if (name === 'integration' || name === 'all') return ['auth', 'inventory', 'immersion', 'realtime', ...(name === 'all' ? ['e2e'] : [])]
+  if (name === 'assistant-e2e') return ['assistant', 'assistant-e2e-browser']
   return [name]
 }
 
@@ -243,17 +337,26 @@ async function executeRun(suite, ordinal, students) {
       const current = runSuites[index]
       await census(run, `suite-${index + 1}-${current}-before-census`)
       if (current === 'realtime') await step(run, 'reseed-phase-fixtures-before-realtime', process.execPath, ['--import', 'tsx', 'apps/api/prisma/seed-immersions.ts'])
-      if (current === 'e2e' || current === 'browser-smoke' || current === 'realtime-browser' || current === 'authenticated-a11y') {
+      if (current === 'performance') await runPerformanceSuite(run)
+      if (current === 'mixed-load') await runPerformanceSuite(run, 'qa-mixed-load.mjs', 'mixed-load')
+      if (current === 'e2e' || current === 'browser-smoke' || current === 'realtime-browser' || current === 'offline-pass' || current === 'authenticated-a11y' || current === 'assistant-e2e-browser') {
+        const npmCli = process.env.npm_execpath
+        if (!npmCli) throw new Error('Browser QA must be launched through npm so the workspace CLI is available.')
+        // The API/test environment is development-mode, but Vite's preview
+        // artifact must be a real production build (not a dev React bundle).
+        await step(run, 'build-web-before-browser-suite', process.execPath, [npmCli, 'run', 'build', '-w', '@campussync/web'], false, { NODE_ENV: 'production' })
         const e2eEnv = { ...run.env, CI: 'true', QA_TEST_RUN_ID: run.runId }
         const browserArgs = ['node_modules/playwright/cli.js', 'test', '-c', 'playwright.config.ts']
         if (current === 'browser-smoke') browserArgs.push('tests/a11y/authenticated-smoke.spec.ts')
         if (current === 'realtime-browser') browserArgs.push('tests/a11y/realtime-booking.spec.ts')
-        if (current === 'authenticated-a11y') browserArgs.push('tests/a11y/authenticated-portals.spec.ts')
+        if (current === 'offline-pass') browserArgs.push('tests/a11y/offline-pass-lifecycle.spec.ts')
+        if (current === 'authenticated-a11y') browserArgs.push('tests/a11y/authenticated-portals.spec.ts', 'tests/a11y/student-mobile-navigation.spec.ts')
+        if (current === 'assistant-e2e-browser') browserArgs.push('tests/a11y/student-assistant.spec.ts')
         const browser = exec(process.execPath, browserArgs, { env: { ...process.env, ...e2eEnv } })
         await writeLog(run.directory, `${current}.log`, browser.stdout + browser.stderr, run.env)
         process.stdout.write(`${current}: ${browser.status === 0 ? 'PASS' : 'FAIL'}\n${redact(browser.stdout, run.env).slice(-5000)}\n${redact(browser.stderr, run.env).slice(-3000)}\n`)
         if (browser.status !== 0) throw new Error(`${current} exited ${browser.status}.`)
-      } else {
+      } else if (current !== 'performance' && current !== 'mixed-load') {
         await step(run, `suite-${current}`, process.execPath, ['node_modules/vitest/vitest.mjs', 'run', ...suites[current], '--testTimeout', '60000'])
       }
       await census(run, `suite-${index + 1}-${current}-after-census`)
@@ -290,7 +393,7 @@ async function cleanRun(runId) {
   if (!runId || !/^[a-f0-9]{12}$/.test(runId)) throw new Error('Cleanup requires a 12-character run ID generated by this tool.')
   const directory = resolve(runsRoot, runId)
   const manifest = JSON.parse(await readFile(resolve(directory, 'manifest.json'), 'utf8'))
-  if (manifest.testRunId !== runId || manifest.fixtureVersion !== '12c1-v1' || manifest.database !== `campussync_test_${runId}` || manifest.databaseRole !== manifest.database || manifest.composeProject !== `campussync-test-${runId}` || manifest.host !== '127.0.0.1') throw new Error('Run manifest does not prove ownership of the disposable environment; refusing cleanup.')
+  if (manifest.testRunId !== runId || !['12c1-v1', '12e3a4b-v1'].includes(manifest.fixtureVersion) || manifest.database !== `campussync_test_${runId}` || manifest.databaseRole !== manifest.database || manifest.composeProject !== `campussync-test-${runId}` || manifest.host !== '127.0.0.1') throw new Error('Run manifest does not prove ownership of the disposable environment; refusing cleanup.')
   if (manifest.processId) {
     try { process.kill(manifest.processId, 0); throw new Error('Refusing cleanup while the owning test-run process is still alive.') }
     catch (error) { if (error instanceof Error && error.message.includes('owning test-run')) throw error; if (error?.code !== 'ESRCH') throw new Error('Cannot verify whether the owning test-run process is active; refusing cleanup.') }
@@ -318,7 +421,7 @@ if (mode === 'clean') {
   if (results.length === 2) {
     const counts = result => JSON.stringify(result.baseline?.counts ?? null, Object.keys(result.baseline?.counts ?? {}).sort())
     const identicalBaselines = results.every(result => counts(result) === counts(results[0]))
-    const comparison = { fixtureVersion: '12c1-v1', suite: options.suite, runs: results.map(({ runId, status, cleanup }) => ({ runId, status, cleanup })), identicalBaselineCensus: identicalBaselines }
+    const comparison = { fixtureVersion: '12e3a4b-v1', suite: options.suite, runs: results.map(({ runId, status, cleanup }) => ({ runId, status, cleanup })), identicalBaselineCensus: identicalBaselines }
     await mkdir(runsRoot, { recursive: true })
     await writeFile(resolve(runsRoot, `repeatability-${new Date().toISOString().replace(/[:.]/g, '-')}.json`), JSON.stringify(comparison, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })
     if (!identicalBaselines) process.exitCode = 1

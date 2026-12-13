@@ -23,3 +23,16 @@ Historical Vitest/tinypool critical advisories, `ws` high advisory and `unzipper
 ## Decision
 
 DEP-01 is **OPEN**. Five high and five moderate nodes remain; the audit is nonzero and at least Zod and ExcelJS are production-used. No risk acceptance was granted and no claim of vulnerability-free status is made. The exact retained before/after JSON is local ignored evidence `.tmp/npm-audit-12c2-*.json`.
+
+## Milestone 12C.8 fresh confirmation — 2026-12-11
+
+Re-executed `npm audit --json` and `npm audit --omit=dev --json`; both exited 1 and returned the same counts: 0 critical, 5 high, 5 moderate. `npm ls --all @prisma/config prisma deepmerge-ts effect zod exceljs archiver archiver-utils glob zip-stream --json` confirmed these installed paths:
+
+| Installed path | Severity / advisory | Applicability note |
+|---|---|---|
+| `zod@3.25.76` in `@campussync/api` and `@campussync/validation` | High, [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5), affected `<4.6.6`; audit suggests `4.6.7` (major). | Production request validation; API schemas accept attacker-controlled input. Oversized constrained-collection exposure requires focused route/schema analysis and limits. |
+| `prisma@6.19.3` → `@prisma/config@6.19.3` → `deepmerge-ts@7.1.5` | High, [GHSA-ggr8-5vv4-36mx](https://github.com/advisories/GHSA-ggr8-5vv4-36mx), affected `<8.0.0`; audit suggests Prisma 7.10.1 (major). | Prisma CLI is root dev/build/deployment tooling; `npm audit --omit=dev` still reported it through the installed peer-optional graph. This is supply-chain/build/migration exposure; runtime reachability in deployed API is not established. |
+| `prisma@6.19.3` → `@prisma/config@6.19.3` → `effect@3.21.0` | High, [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw), affected `<=3.22.0`; Prisma 7.10.1 is a major suggested remediation. | Same tooling boundary; affected TemplateLiteral compilation requires targeted applicability review. |
+| `exceljs@4.4.0` → `archiver@5.3.2` → `archiver-utils@2.1.0`/`zip-stream@4.1.1` → `glob@7.2.3` | Moderate node count from `glob` advisory [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g), affected `<=14.0.5`; audit suggests ExcelJS 0.3.0, a major API downgrade. | ExcelJS is a production dependency used in workbook import/export. Confirm whether affected `ignore` patterns and attacker-controlled braces are reachable before mitigation; do not treat advisory dependency as safe. |
+
+The remaining dependency graph has 10 vulnerable package nodes (the reported 5 high and 5 moderate are node counts, not 10 independent advisories). No dependency was upgraded during 12C.8. Major-version migration, lockfile update and import/export/validation regression evidence are still required; DEP-01 remains OPEN.

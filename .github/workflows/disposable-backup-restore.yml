@@ -1,0 +1,130 @@
+name: Authorized Disposable Backup and Restore Drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      authorize_disposable_recovery:
+        description: Confirm a disposable synthetic logical-backup/restore drill is approved
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: disposable-backup-restore-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard-tests:
+    if: ${{ inputs.authorize_disposable_recovery == true }}
+    environment: disposable-backup-restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+      - name: Pin npm and install locked dependencies
+        run: |
+          npm install --global npm@12.2.1
+          npm ci
+      - name: Install recovery tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client-16 age openssl python3
+          pg_dump --version
+          pg_restore --version
+          age --version
+          openssl version
+          python3 --version
+      - name: Test protected target guards
+        run: python3 -m unittest tests/test_db_protection_guards.py
+      - name: Verify environment identity and run synthetic schema backup/restore
+        env:
+          PGHOST: postgres
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGDATABASE: postgres
+          PGSSLMODE: disable
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          root="$RUNNER_TEMP/campussync-dr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir -m 700 -p "$root/attachments" "$root/backup-parent" "$root/restore-parent"
+          source_db="campussync_test_${GITHUB_RUN_ID}"
+          source_role="campussync_dr_app_${GITHUB_RUN_ID}"
+          backup_role="campussync_dr_backup_${GITHUB_RUN_ID}"
+          restore_db="campussync_restore_${GITHUB_RUN_ID}_ci01"
+          restore_owner="campussync_dr_restore_${GITHUB_RUN_ID}"
+          restore_admin="campussync_dr_admin_${GITHUB_RUN_ID}"
+          backup_pass=$(openssl rand -hex 24)
+          app_pass=$(openssl rand -hex 24)
+          restore_pass=$(openssl rand -hex 24)
+          admin_pass=$(openssl rand -hex 24)
+          export PGPASSFILE="$root/pgpass"
+          umask 077
+          printf 'postgres:5432:*:postgres:\npostgres:5432:%s:%s:%s\npostgres:5432:%s:%s:%s\npostgres:5432:%s:%s:%s\npostgres:5432:postgres:%s:%s\n' \
+            "$source_db" "$backup_role" "$backup_pass" \
+            "$source_db" "$source_role" "$app_pass" \
+            "$restore_db" "$restore_owner" "$restore_pass" \
+            "$restore_admin" "$admin_pass" > "$PGPASSFILE"
+          psql -v ON_ERROR_STOP=1 <<SQL
+          CREATE ROLE "$source_role" LOGIN PASSWORD '$app_pass';
+          CREATE ROLE "$backup_role" LOGIN PASSWORD '$backup_pass';
+          CREATE ROLE "$restore_owner" LOGIN PASSWORD '$restore_pass';
+          CREATE ROLE "$restore_admin" LOGIN CREATEDB PASSWORD '$admin_pass';
+          SQL
+          createdb --owner="$source_role" "$source_db"
+          DATABASE_URL="postgresql://${source_role}:${app_pass}@postgres:5432/${source_db}?schema=public" npm run db:migrate
+          psql --dbname "$source_db" -v ON_ERROR_STOP=1 \
+            -c "GRANT CONNECT ON DATABASE $source_db TO $backup_role" \
+            -c "GRANT USAGE ON SCHEMA public TO $backup_role" \
+            -c "GRANT SELECT ON ALL TABLES IN SCHEMA public TO $backup_role" \
+            -c "GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO $backup_role"
+          age-keygen -o "$root/age-identity" 2> "$root/age-keygen.log"
+          chmod 600 "$root/age-identity"
+          age_recipient=$(age-keygen -y "$root/age-identity")
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$root/signing-key.pem" >/dev/null 2>&1
+          chmod 600 "$root/signing-key.pem"
+          openssl pkey -in "$root/signing-key.pem" -pubout -out "$root/verify-key.pem" >/dev/null 2>&1
+          python3 scripts/db-protection.py init-store --root "$root/backup-parent/store"
+          PGUSER="$backup_role" python3 scripts/db-protection.py backup \
+            --environment disposable-qa --expected-database "$source_db" \
+            --backup-root "$root/backup-parent/store" --age-recipient "$age_recipient" \
+            --signing-key "$root/signing-key.pem" --attachment-dir "$root/attachments" \
+            --attachments-quiesced --backup-class regular --label ci-synthetic
+          manifest_file=$(find "$root/backup-parent/store" -maxdepth 1 -name '*.manifest.json' -print -quit)
+          test -n "$manifest_file"
+          backup_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["backupId"])' "$manifest_file")
+          python3 scripts/db-protection.py restore \
+            --backup-root "$root/backup-parent/store" --backup-id "$backup_id" \
+            --target-environment disposable-recovery --target-database "$restore_db" \
+            --target-owner "$restore_owner" --attachment-target "$root/restore-parent/campussync_restore_attachments_${GITHUB_RUN_ID}" \
+            --age-identity "$root/age-identity" --verify-key "$root/verify-key.pem" \
+            --signing-key "$root/signing-key.pem" --admin-user "$restore_admin" \
+            <<< "$restore_db"
+          restored_migrations=$(PGUSER="$restore_owner" PGDATABASE="$restore_db" psql -X -A -t -q -v ON_ERROR_STOP=1 \
+            -c 'SELECT count(*) FROM public."_prisma_migrations" WHERE "finishedAt" IS NOT NULL AND "rolledBackAt" IS NULL')
+          test "$restored_migrations" -gt 0
+          printf 'Synthetic restore verified: db=%s applied_migrations=%s attachments=0\n' "$restore_db" "$restored_migrations"

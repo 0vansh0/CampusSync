@@ -41,6 +41,7 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
       where: { id: user.id },
       select: {
         ...auth.identity,
+        deskPhone: true,
         student: { select: {
           registrationNo: true, verification: true, academicStatus: true, specializationCode: true, accommodationCategory: true,
           semester: { select: { name: true, ordinal: true } },
@@ -53,8 +54,7 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
         staff: { select: { title: true, hostel: { select: { name: true } } } },
       },
     })
-    const [contact] = await db.$queryRaw<Array<{ deskPhone: string | null }>>`SELECT "deskPhone" FROM "User" WHERE id=${user.id}`
-    response.json({ ...profile, deskPhone: contact?.deskPhone ?? null })
+    response.json(profile)
   })
 
   router.patch('/profile', auth.authenticate, auth.authorize('ADMIN'), async (request, response) => {
@@ -124,19 +124,26 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
 
   router.get('/admin/integrations/health', auth.authenticate, auth.authorize('ADMIN'), async (_request, response) => {
     await db.$queryRaw`SELECT 1`
-    const [deliveryCounts, oldestPending] = await Promise.all([
+    const [deliveryCounts, oldestPending, workerRows] = await Promise.all([
       db.notificationDelivery.groupBy({ by: ['channel', 'status'], _count: { _all: true } }),
       db.notificationDelivery.findFirst({ where: { status: 'PENDING' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }),
+      db.$queryRaw<Array<{ status: string; heartbeatAt: Date; lastJobSuccessAt: Date | null; lastFailureCode: string | null; leaseUntil: Date }>>`
+        SELECT "status", "heartbeatAt", "lastJobSuccessAt", "lastFailureCode", "leaseUntil"
+        FROM "WorkerHeartbeat" WHERE "id" = 'background'
+      `,
     ])
     const workerStates = workerHealthSnapshot()
     const stateLabel = (state: string) => state === 'OPERATIONAL' ? 'OPERATIONAL' : state === 'DEGRADED' ? 'DEGRADED' : state === 'STALE' ? 'UNAVAILABLE' : 'UNKNOWN'
+    const background = workerRows[0]
+    const workerFresh = !!background && background.leaseUntil.getTime() > Date.now() && Date.now() - background.heartbeatAt.getTime() <= 45_000
+    const backgroundState = !workerFresh ? 'UNAVAILABLE' : background.status === 'RUNNING' && background.lastJobSuccessAt && Date.now() - background.lastJobSuccessAt.getTime() <= 45_000 ? 'OPERATIONAL' : 'DEGRADED'
     response.set('Cache-Control', 'no-store').json({
       checkedAt: new Date().toISOString(),
       integrations: [
         { id: 'api', name: 'CampusSync API', status: 'OPERATIONAL', detail: 'This authenticated health request completed.' },
         { id: 'postgres', name: 'PostgreSQL', status: 'OPERATIONAL', detail: 'Database query succeeded.' },
         { id: 'realtime', name: 'Socket.IO outbox dispatcher', status: stateLabel(workerStates.find(item => item.name === 'realtime-outbox')?.state ?? 'UNKNOWN'), detail: 'Process-local outbox dispatcher heartbeat; does not confirm client delivery.' },
-        { id: 'workers', name: 'Background workers', status: workerStates.every(item => item.state === 'OPERATIONAL') ? 'OPERATIONAL' : workerStates.some(item => item.state === 'DEGRADED' || item.state === 'STALE') ? 'DEGRADED' : 'UNKNOWN', detail: workerStates.map(item => `${item.name}: ${item.state}; last success ${item.lastSuccessAt ?? 'not recorded'}; last failure ${item.lastFailure ?? 'none recorded'}`).join(' | ') },
+        { id: 'workers', name: 'Background workers', status: backgroundState, detail: `Database heartbeat ${background?.heartbeatAt.toISOString() ?? 'not recorded'}; last successful cycle ${background?.lastJobSuccessAt?.toISOString() ?? 'not recorded'}; recent failure ${background?.lastFailureCode ?? 'none recorded'}.` },
         { id: 'email', name: 'Email', status: 'NOT_CONFIGURED', detail: 'No email provider adapter is registered.' },
         { id: 'sms', name: 'SMS', status: 'NOT_CONFIGURED', detail: 'No SMS provider adapter is registered.' },
         { id: 'whatsapp', name: 'WhatsApp Business', status: 'NOT_CONFIGURED', detail: 'No authorized WhatsApp provider adapter is registered.' },

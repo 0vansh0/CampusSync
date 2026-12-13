@@ -125,7 +125,7 @@ Database-backed and authenticated browser tests require the isolated QA setup. R
 ## Known limitations and roadmap
 
 - This is not production-ready or institutionally approved. No hosting, operational acceptance, incident response, or institution-approved data policy is supplied here.
-- IIT Patna-sourced landing photographs have unconfirmed redistribution permission and are excluded from source publication until permission is resolved. Replace them with approved assets before a public visual launch; see [asset permissions](docs/asset-permission-register.md).
+- IIT Patna-sourced campus/hostel photographs and institutional mark have unconfirmed redistribution permission and are retained only in an ignored local review archive. Landing, login and accommodation image references now use synthetic CSS illustrations; verify the production build and source archive before publication. See [asset permissions](docs/asset-permission-register.md).
 - Offline Digital Pass vault/revocation and some push/reconciliation work remain incomplete according to the milestone audit.
 - Real email, SMS, and WhatsApp credentials/providers are not included. External delivery must remain disabled in development/CI unless an authorized sandbox is configured.
 - Cross-portal real-time and physical operations need verified end-to-end tests in isolated QA; see current audit documents.

@@ -8,6 +8,7 @@ import jwt from 'jsonwebtoken'
 import type { Config } from '../config/env.js'
 import { ApiError } from '../middleware/errors.js'
 import { verifyPassword } from '../services/password.js'
+import { profilePhase } from '../middleware/request-profiler.js'
 
 const refreshLifetime = 7 * 24 * 60 * 60 * 1000
 const issuer = 'campussync'
@@ -45,7 +46,7 @@ export function createAuth(db: PrismaClient, config: Config) {
     let sessionId: string
     let userId: string
     try {
-      const payload = jwt.verify(token, config.ACCESS_TOKEN_SECRET, { algorithms: ['HS256'], issuer, audience: 'campussync-api' })
+      const payload = profilePhase('auth.jwtVerify', () => jwt.verify(token, config.ACCESS_TOKEN_SECRET, { algorithms: ['HS256'], issuer, audience: 'campussync-api' }))
       if (typeof payload === 'string' || typeof payload.sid !== 'string' || typeof payload.sub !== 'string') throw unauthenticated()
       sessionId = payload.sid
       userId = payload.sub
@@ -53,10 +54,10 @@ export function createAuth(db: PrismaClient, config: Config) {
       throw unauthenticated()
     }
 
-    const session = await db.refreshSession.findFirst({
+    const session = await profilePhase('auth.sessionLookup', () => db.refreshSession.findFirst({
       where: { id: sessionId, userId, expiresAt: { gt: new Date() } },
       select: { user: { select: identity } },
-    })
+    }))
     if (!session || (secure && session.user.isDemo)) throw unauthenticated()
     response.locals.user = session.user
     next()

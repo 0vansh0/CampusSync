@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { Link, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import type { Role } from '@campussync/shared'
 import { ErrorState, Loading } from '@/components/ui/surfaces'
 import { IntroSplash } from '@/components/branding/IntroSplash'
 import { Button } from '@/components/ui/button'
+import { RouteErrorBoundary } from '@/components/ui/RouteErrorBoundary'
+import { useTranslation } from 'react-i18next'
 import { restoreSession, useSession } from '@/services/api'
 
 const Login = lazy(() => import('@/features/auth/public').then(module => ({ default: module.Login })))
@@ -62,13 +64,15 @@ function StudentIndexRedirect() {
 }
 
 export function App() {
+  const location = useLocation()
+  const { t, i18n } = useTranslation()
   useEffect(() => {
     void restoreSession()
   }, [])
 
   return <>
     <IntroSplash />
-    <Routes>
+    <RouteErrorBoundary key={location.pathname} title={t('common.unavailable')} message={i18n.language.startsWith('hi') ? 'इस पृष्ठ में समस्या आई। आपके खाते या बुकिंग रिकॉर्ड में कोई बदलाव नहीं हुआ है।' : 'This page encountered a problem. Your account and booking records have not been changed.'} retryLabel={t('common.retry')}><Routes>
     <Route path="/" element={<Suspense fallback={<Loading />}><Landing /></Suspense>} />
     <Route path="/login" element={<Suspense fallback={<Loading />}><Login /></Suspense>} />
     <Route path="/unauthorized" element={<Suspense fallback={<Loading />}><PublicNotice forbidden /></Suspense>} />
@@ -126,6 +130,6 @@ export function App() {
       <Route path="support" element={<Suspense fallback={<Loading />}><SupportCentre /></Suspense>} />
     </Route>
     <Route path="*" element={<Suspense fallback={<Loading />}><PublicNotice /></Suspense>} />
-    </Routes>
+    </Routes></RouteErrorBoundary>
   </>
 }

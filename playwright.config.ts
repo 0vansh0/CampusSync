@@ -17,7 +17,7 @@ export default defineConfig({
   use: { baseURL: qaEnvironment ? appOrigin : 'http://127.0.0.1:4173', trace: disposableRun ? 'off' : 'retain-on-failure', ...devices['Desktop Chrome'] },
   webServer: disposableRun ? [
     { command: 'node --import tsx apps/api/src/server.ts', url: `${apiOrigin}/api/health`, reuseExistingServer: false, timeout: 60_000 },
-    { command: `npm run build -w @campussync/web && npm run preview -w @campussync/web -- --host 127.0.0.1 --port ${webPort} --strictPort`, url: appOrigin, reuseExistingServer: false, timeout: 180_000 },
+    { command: `npm run preview -w @campussync/web -- --host 127.0.0.1 --port ${webPort} --strictPort`, url: appOrigin, reuseExistingServer: false, timeout: 60_000 },
   ] : process.env.QA_ENVIRONMENT === 'isolated' ? [
     { command: 'node --env-file=.env.qa --import tsx apps/api/src/server.ts', url: 'http://127.0.0.1:3011/api/health', reuseExistingServer: !process.env.CI, timeout: 60_000 },
     { command: 'npm run build -w @campussync/web && npm run preview -w @campussync/web -- --host 127.0.0.1 --port 5175', url: 'http://127.0.0.1:5175', reuseExistingServer: !process.env.CI, timeout: 180_000 },

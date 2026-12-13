@@ -1,0 +1,9 @@
+# Container environment configuration (12D.1)
+
+Tracked templates: `.env.staging.example` and `.env.production.example`. Copy to ignored `.env.staging` / `.env.production`; never commit populated files. Staging requires a fresh unique `STAGING_RUN_ID`; Compose scopes project, network and named-volume identities to it, and the example secret paths include it. Templates point at local files in ignored `.secrets/`. Compose mounts these as secrets and the API/worker resolve `DATABASE_URL_FILE`; API also resolves `ACCESS_TOKEN_SECRET_FILE`. Values are not emitted in configuration errors or logs.
+
+The PostgreSQL bootstrap, application and migration roles have separate credentials. The application database URL must target the Compose service `db` and the configured database using the app role; the migration URL uses the migrator role. Password URL characters must be percent-encoded. The API schema requires `NODE_ENV`, `APP_ORIGIN`, a PostgreSQL `DATABASE_URL`, and an `ACCESS_TOKEN_SECRET` of at least 32 characters. Production additionally requires HTTPS origin, non-loopback service bind and `BACKGROUND_PROCESSING_MODE=external`. `REQUIRE_BACKGROUND_WORKER` is used by the Compose API readiness check. Worker requires external mode and `WORKER_HEALTH_PORT` defaults to 3002.
+
+`SUPPORT_ATTACHMENT_DIR` is set to a private mounted path. Current code does not expose a QR signing secret setting or provider delivery configuration in the audited environment schema; do not add fake values to templates. Email/SMS/WhatsApp and push providers remain not configured.
+
+Staging requires an operator-generated local certificate/key pair (paths in the staging template). No certificate or reusable credential is committed. Example values are placeholders only; this document does not authorize production secret generation or deployment.

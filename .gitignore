@@ -16,6 +16,8 @@ coverage/
 .env.*
 !.env.example
 !.env.qa.example
+!.env.staging.example
+!.env.production.example
 *.pem
 *.key
 *.p8
@@ -24,6 +26,7 @@ coverage/
 *.keystore
 secrets/
 credentials/
+.secrets/
 
 # Local authentication/browser state
 playwright/.auth/
@@ -40,6 +43,9 @@ auth-state.json
 *.bak
 *.backup
 *.dump
+*.database.dump.age
+*.support-attachments.tar.gz.age
+*.manifest.json
 *.sql.gz
 *.tar
 *.tar.gz
@@ -47,6 +53,8 @@ auth-state.json
 .tmp/
 .qa-runs/
 .qa-prisma-schema.sha256
+__pycache__/
+*.py[cod]
 tmp/
 temp/
 artifacts/
@@ -94,6 +102,12 @@ docs/verification/*.webp
 
 # Assets with unconfirmed institutional reuse permission; retain provenance docs.
 apps/web/public/images/landing/*.webp
+!apps/web/public/images/landing/campus-sunset.webp
+!apps/web/public/images/landing/gym.webp
+!apps/web/public/images/landing/hostel-card.webp
+!apps/web/public/images/landing/hostel-exterior.webp
+!apps/web/public/images/landing/hostel-mess.webp
+!apps/web/public/images/landing/mess.webp
 docs/asset-review/withheld-institutional-assets/*.webp
 
 # OS/editor files

@@ -20,6 +20,11 @@ const localCalendarStamp = (value: string, zone: string) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(value)).map(part => [part.type, part.value]))
   return `${p.year}${p.month}${p.day}T${p.hour}${p.minute}${p.second}`
 }
+const heroSlides = [
+  { src: '/images/landing/hostel-mess.webp', width: 1400, height: 1051, alt: 'Campus courtyard building reflected in water' },
+  { src: '/images/landing/campus-sunset.webp', width: 1280, height: 960, alt: 'Bihta campus buildings at sunset' },
+  { src: '/images/landing/hostel-exterior.webp', width: 1201, height: 1600, alt: 'Hostel exterior on the IIT Patna campus' },
+]
 function matchPhase(phases: PublicPhase[], programme: string, specialization: string, semester: string) {
   if (!programme || !semester) return null
   return phases.find(phase => !['DRAFT', 'CANCELLED', 'ARCHIVED'].includes(phase.status) && phase.rules.some(rule =>
@@ -114,34 +119,29 @@ export function Landing() {
   const calendarEvent = assignment && event ? `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//CampusSync//Immersion Schedule//EN\r\nBEGIN:VEVENT\r\nUID:campussync-${assignment.record.id}@campussync.example\r\nDTSTAMP:${calendarStamp}\r\nDTSTART;TZID=${event.timezone}:${startDate}\r\nDTEND;TZID=${event.timezone}:${endDate}\r\nSUMMARY:${event.name} — ${assignment.record.name}\r\nDESCRIPTION:CampusSync demonstration schedule. Confirm dates with your programme office.\r\nEND:VEVENT\r\nEND:VCALENDAR` : ''
   const calendarFile = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(calendarEvent)
   const googleCalendar = assignment && event ? `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${event.name} — ${assignment.record.name}`)}&dates=${startDate}%2F${endDate}&ctz=${encodeURIComponent(event.timezone)}&details=${encodeURIComponent('CampusSync demonstration schedule. Confirm dates with your programme office.')}` : '#schedule'
-  const slides = [
-    { src: '/images/landing/hostel-mess.webp', width: 1400, height: 1051, alt: 'Campus courtyard building reflected in water' },
-    { src: '/images/landing/campus-sunset.webp', width: 1280, height: 960, alt: 'Bihta campus buildings at sunset' },
-    { src: '/images/landing/hostel-exterior.webp', width: 1201, height: 1600, alt: 'Hostel exterior on the IIT Patna campus' },
-  ]
   const galleryItems = [
-    { label: 'Hostel exterior', src: '/images/landing/hostel-card.webp', alt: 'Hostel exterior on the IIT Patna campus', tags: ['Hostel exterior', 'Campus buildings'] },
-    { label: 'Gym', src: '/images/landing/gym.webp', alt: 'Indoor fitness equipment', tags: ['Indoor fitness equipment', 'Student recreation'] },
-    { label: 'Hostel mess', src: '/images/landing/mess.webp', alt: 'Hostel mess building on the IIT Patna campus', tags: ['Hostel mess', 'Campus dining building'] },
+    { label: 'Hostel exterior', src: '/images/landing/hostel-card.webp', alt: 'Hostel exterior at IIT Patna', width: 1201, height: 1600 },
+    { label: 'Gym', src: '/images/landing/gym.webp', alt: 'Indoor gym at IIT Patna', width: 600, height: 800 },
+    { label: 'Hostel mess', src: '/images/landing/mess.webp', alt: 'Hostel mess at IIT Patna', width: 800, height: 601 },
   ]
   const entranceVariants = {
     hidden: shouldReduceMotion ? { opacity: 1, y: 0 } : { opacity: 0, y: 14 },
     visible: { opacity: 1, y: 0, transition: shouldReduceMotion ? { duration: 0 } : { duration: 0.4, ease: [0.22, 1, 0.36, 1] as const } },
   }
   useEffect(() => {
-    slides.slice(1).forEach(slide => {
+    heroSlides.slice(1).forEach(slide => {
       const image = new Image()
       image.src = slide.src
     })
     if (shouldReduceMotion) return
     let timer = 0
-    const start = () => { if (!document.hidden && !timer) timer = window.setInterval(() => setActiveSlide(index => (index + 1) % slides.length), 6000) }
+    const start = () => { if (!document.hidden && !timer) timer = window.setInterval(() => setActiveSlide(index => (index + 1) % heroSlides.length), 6000) }
     const stop = () => { window.clearInterval(timer); timer = 0 }
     const onVisibility = () => document.hidden ? stop() : start()
     start()
     document.addEventListener('visibilitychange', onVisibility)
     return () => { stop(); document.removeEventListener('visibilitychange', onVisibility) }
-  }, [shouldReduceMotion, slides.length])
+  }, [shouldReduceMotion])
   useEffect(() => {
     try { window.localStorage.setItem('campussync_travel_checklist_v1', JSON.stringify(travelChecklist)) } catch { /* Checklist remains usable when storage is unavailable. */ }
   }, [travelChecklist])
@@ -168,9 +168,11 @@ export function Landing() {
     <main ref={motionRoot} className="mx-auto max-w-7xl px-4 pb-10 sm:px-6">
       <section id="top" aria-label="Campus immersion overview" className="relative left-1/2 right-1/2 flex min-h-[100svh] w-screen -translate-x-1/2 flex-col justify-between overflow-hidden bg-[#F7F8FC] scroll-mt-28" style={{ clipPath: 'url(#heroBottomCurve)' }}>
         <svg aria-hidden="true" className="pointer-events-none absolute size-0" focusable="false"><defs><clipPath id="heroBottomCurve" clipPathUnits="objectBoundingBox"><path d="M 0,0 L 1,0 L 1,0.92 Q 0.5,1.02 0,0.94 Z" /></clipPath></defs></svg>
-        <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
-          <AnimatePresence initial={false} mode="wait">{slides.map(({src,width,height,alt},index)=>activeSlide===index&&<motion.img key={src} src={src} alt={alt} width={width} height={height} fetchPriority={index===0?'high':'auto'} loading="eager" initial={{opacity:shouldReduceMotion?1:0,scale:shouldReduceMotion?1:1.06}} animate={{opacity:1,scale:1}} exit={{opacity:shouldReduceMotion?1:0}} transition={{opacity:{duration:shouldReduceMotion?0:1.1},scale:{duration:shouldReduceMotion?0:6,ease:'easeOut'}}} className="absolute inset-0 size-full object-cover"/>)}</AnimatePresence>
-          <div className="absolute inset-0 bg-slate-950/45 md:bg-gradient-to-r md:from-slate-950/65 md:via-slate-950/25 md:to-transparent"/>
+        <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-slate-950">
+          <AnimatePresence initial={false} mode="wait">
+            {heroSlides.map((slide, index) => activeSlide === index && <motion.img key={slide.src} src={slide.src} alt={slide.alt} width={slide.width} height={slide.height} fetchPriority={index === 0 ? 'high' : 'auto'} loading="eager" initial={{ opacity: shouldReduceMotion ? 1 : 0, scale: shouldReduceMotion ? 1 : 1.06 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: shouldReduceMotion ? 1 : 0 }} transition={{ opacity: { duration: shouldReduceMotion ? 0 : 1.1 }, scale: { duration: shouldReduceMotion ? 0 : 6, ease: 'easeOut' } }} className="absolute inset-0 size-full object-cover" />)}
+          </AnimatePresence>
+          <div className="absolute inset-0 bg-slate-950/45 md:bg-gradient-to-r md:from-slate-950/65 md:via-slate-950/25 md:to-transparent" />
         </div>
         <div className="relative z-10 mx-auto my-auto flex min-h-[100svh] w-full max-w-6xl items-center px-4 pb-28 pt-24 sm:px-6 sm:pt-28">
             <motion.div className="max-w-xl text-white drop-shadow-sm" variants={{ visible: { transition: { staggerChildren: shouldReduceMotion ? 0 : 0.1 } } }} initial="hidden" animate="visible">
@@ -181,7 +183,6 @@ export function Landing() {
         </div>
         <div className="pointer-events-none absolute inset-x-0 bottom-20 z-20 mx-auto flex max-w-6xl items-center justify-center px-4 sm:px-6">
           <a href="#schedule" onClick={event=>{event.preventDefault();document.getElementById('schedule')?.scrollIntoView({behavior:shouldReduceMotion?'auto':'smooth',block:'start'})}} className="pointer-events-auto inline-flex items-center rounded-full border border-white/25 bg-white/15 px-4 py-1.5 text-xs font-medium text-white/90 backdrop-blur-md transition-all hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">Scroll to schedule ↓</a>
-          <div role="group" aria-label="Choose campus photo" className="pointer-events-auto absolute right-4 flex items-center gap-1.5 rounded-full bg-slate-950/20 px-2.5 py-2 backdrop-blur-md sm:right-6">{slides.map((slide,index)=><button key={slide.src} type="button" onClick={()=>setActiveSlide(index)} aria-label={`Show photo ${index+1}: ${slide.alt}`} aria-pressed={activeSlide===index} className="grid size-6 shrink-0 place-items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><span aria-hidden="true" className={'size-2.5 rounded-full transition-all '+(activeSlide===index?'bg-white':'bg-white/45 hover:bg-white/75')} /></button>)}</div>
         </div>
       </section>
       <section id="timeline" aria-labelledby="timeline-title" className="scroll-mt-28 py-10 sm:py-14">
@@ -228,12 +229,13 @@ export function Landing() {
       <section id="hostels" aria-labelledby="stay-title" className="scroll-mt-24 py-10 sm:py-14" data-reveal>
         <div>
           <h2 id="stay-title" className="text-3xl font-bold tracking-tight text-[#052C65] sm:text-4xl">Where you’ll stay</h2>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">Real photos of the hostels, and how the two phase windows share one bed. Confirm current facilities with Hostel Affairs before travel.</p>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">Hostel, recreation and dining photographs, alongside a sample of how the two phase windows share one bed.</p>
         </div>
         <div id="space-gallery-panel" role="tabpanel" aria-labelledby={'space-tab-'+spaceIndex} className="relative mt-6 h-[320px] w-full overflow-hidden rounded-3xl bg-slate-200 shadow-sm sm:h-[400px]">
           <AnimatePresence mode="wait" initial={false}>
-            {galleryItems.map((item,index)=>spaceIndex===index&&<motion.img key={item.src} src={item.src} alt={item.alt} width={index===2?800:index===1?600:601} height={index===2?601:800} loading="lazy" className="absolute inset-0 size-full object-cover" initial={{opacity:shouldReduceMotion?1:0,scale:shouldReduceMotion?1:1.03}} animate={{opacity:1,scale:1}} exit={{opacity:shouldReduceMotion?1:0}} transition={{duration:shouldReduceMotion?0:0.45,ease:[0.22,1,0.36,1]}}/>)}</AnimatePresence>
-          <span className="absolute right-5 top-5 z-10 rounded-full bg-white/95 px-4 py-1.5 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-md">IIT Patna · Bihta campus</span>
+            {galleryItems.map((item, index) => spaceIndex === index && <motion.img key={item.src} src={item.src} alt={item.alt} width={item.width} height={item.height} loading="lazy" className="absolute inset-0 size-full object-cover" initial={{ opacity: shouldReduceMotion ? 1 : 0, scale: shouldReduceMotion ? 1 : 1.03 }} animate={{ opacity: 1, scale: 1 }} exit={shouldReduceMotion ? undefined : { opacity: 0 }} transition={{ duration: shouldReduceMotion ? 0 : 0.45, ease: [0.22, 1, 0.36, 1] }} />)}
+          </AnimatePresence>
+          <span className="absolute right-5 top-5 z-10 rounded-xl bg-white/95 px-4 py-2 text-xs font-semibold text-slate-800 shadow-xs backdrop-blur-md">IIT Patna · Bihta campus</span>
           <div role="tablist" aria-label="Hostel photo gallery" className="absolute bottom-5 left-5 z-10 flex flex-wrap items-center gap-2">
             {galleryItems.map((item,index)=><button key={item.label} id={'space-tab-'+index} type="button" role="tab" aria-selected={spaceIndex===index} aria-controls="space-gallery-panel" onClick={()=>setSpaceIndex(index)} className={'rounded-full px-5 py-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:text-sm '+(spaceIndex===index?'bg-white text-slate-900 shadow-md':'bg-[#0A316B]/90 text-white backdrop-blur-sm hover:bg-[#0A316B]')}>{item.label}</button>)}
           </div>
@@ -315,7 +317,7 @@ export function Landing() {
           <div id="help" className="flex flex-col rounded-3xl border border-white bg-white/75 p-6 shadow-[0_2px_12px_rgba(15,23,42,0.03)] backdrop-blur-md lg:col-span-5"><h2 className="text-2xl font-semibold tracking-tight">Need a hand?</h2><div className="mt-4 flex-1 space-y-5"><div><h3 className="font-semibold">Hostel Affairs</h3><p className="mt-1 text-sm leading-6 text-slate-600">For hostel and arrival questions, contact the office or check the official directory.</p><p className="mt-3 text-sm"><a className="font-medium text-slate-800 underline underline-offset-4" href="mailto:chairperson_hostel@iitp.ac.in">chairperson_hostel@iitp.ac.in</a></p><p className="mt-1 text-sm"><a className="font-medium text-slate-800 underline underline-offset-4" href="tel:+916115233148">06115-233-148</a></p><p className="mt-2 text-xs text-slate-500">Office hours: please confirm by email or phone.</p><a href="https://www.iitp.ac.in/images/pdf/Anti_Ragging_Committee_Contact_Details.pdf" target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm text-slate-600 underline underline-offset-4">Published Hostel Affairs contact listing</a></div><div className="border-t border-slate-100 pt-4"><h3 className="font-semibold">CampusSync sign-in help</h3><p className="mt-1 text-sm leading-6 text-slate-600">This demonstration has no separate technical help desk. If your account was provided by a programme coordinator, contact them for access support.</p><a href="https://www.iitp.ac.in/contact" target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm text-slate-600 underline underline-offset-4">Official contact directory</a></div></div></div>
         </div>
       </section>
-      <footer className="border-t border-slate-200 py-7 text-sm text-slate-600"><div className="flex flex-wrap items-start justify-between gap-6"><div className="max-w-2xl"><CampusSyncBrand markSize={30} textClassName="text-sm"/><p className="mt-2 text-xs leading-5">CampusSync is an unofficial prototype for IIT Patna hybrid programme workflows and is not affiliated with or approved by IIT Patna. All demo records are synthetic.</p></div><nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2 text-sm"><a href="https://www.iitp.ac.in/" target="_blank" rel="noreferrer" className="hover:text-blue-700">IIT Patna website</a><a href="#privacy" className="hover:text-blue-700">Privacy</a><a href="#help" className="hover:text-blue-700">Contact</a><Link to="/login" className="hover:text-blue-700">Admin &amp; Staff demo</Link></nav></div><p id="privacy" className="mt-5 max-w-3xl border-t border-slate-200 pt-4 text-xs leading-5 text-slate-500">Privacy: This prototype is not connected to IIT Patna sign-in. Do not enter real student, identity, medical or other sensitive information.</p><p className="mt-3 text-xs text-slate-500">Schedule and phase rules are loaded from the published public schedule endpoint. Photos are published institutional imagery; verify current arrangements with Hostel Affairs.</p></footer>
+      <footer className="border-t border-slate-200 py-7 text-sm text-slate-600"><div className="flex flex-wrap items-start justify-between gap-6"><div className="max-w-2xl"><CampusSyncBrand markSize={30} textClassName="text-sm"/><p className="mt-2 text-xs leading-5">CampusSync is an unofficial student-developed prototype for IIT Patna hybrid programme workflows and is not affiliated with or approved by IIT Patna. All demo records are synthetic.</p></div><nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2 text-sm"><a href="https://www.iitp.ac.in/" target="_blank" rel="noreferrer" className="hover:text-blue-700">IIT Patna website</a><a href="#privacy" className="hover:text-blue-700">Privacy</a><a href="#help" className="hover:text-blue-700">Contact</a><Link to="/login" className="hover:text-blue-700">Admin &amp; Staff demo</Link></nav></div><p id="privacy" className="mt-5 max-w-3xl border-t border-slate-200 pt-4 text-xs leading-5 text-slate-500">Privacy: This prototype is not connected to IIT Patna sign-in. Do not enter real student, identity, medical or other sensitive information.</p></footer>
     </main>
   </div>
 }

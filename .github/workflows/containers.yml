@@ -1,0 +1,80 @@
+name: Linux Container Build and Inspection
+
+on:
+  # Container image builds belong to Milestone 12D.4A and remain a separate
+  # manually initiated check; source CI must not build images automatically.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: containers-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build API image (no registry push)
+        run: docker build --pull --progress=plain --file apps/api/Dockerfile --tag campussync-api:ci-${GITHUB_SHA} .
+      - name: Record API image metadata
+        run: docker image inspect campussync-api:ci-${GITHUB_SHA} --format 'id={{.Id}} size={{.Size}} user={{.Config.User}}'
+      - name: Build web image (no registry push)
+        run: docker build --pull --progress=plain --file apps/web/Dockerfile --tag campussync-web:ci-${GITHUB_SHA} .
+      - name: Record web image metadata
+        run: docker image inspect campussync-web:ci-${GITHUB_SHA} --format 'id={{.Id}} size={{.Size}} user={{.Config.User}}'
+      - name: Validate production Nginx configuration
+        run: docker run --rm --entrypoint nginx campussync-web:ci-${GITHUB_SHA} -t
+      - name: Validate staging Nginx configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/campussync-certs"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$RUNNER_TEMP/campussync-certs/staging.key" \
+            -out "$RUNNER_TEMP/campussync-certs/staging.crt" \
+            -subj '/CN=localhost' >/dev/null 2>&1
+          chmod 644 "$RUNNER_TEMP/campussync-certs/staging.key" "$RUNNER_TEMP/campussync-certs/staging.crt"
+          docker run --rm --entrypoint sh \
+            -v "$RUNNER_TEMP/campussync-certs:/etc/nginx/certs:ro" \
+            -v "$PWD/apps/web/nginx/staging.conf:/tmp/staging.conf:ro" \
+            campussync-web:ci-${GITHUB_SHA} \
+            -c 'printf "worker_processes 1;\nevents {}\nhttp { include /etc/nginx/mime.types; include /tmp/staging.conf; }\n" >/tmp/nginx.conf && nginx -t -c /tmp/nginx.conf'
+      - name: Inspect image users and sensitive paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect campussync-api:ci-${GITHUB_SHA} --format '{{.Config.User}}')" = node
+          test "$(docker image inspect campussync-web:ci-${GITHUB_SHA} --format '{{.Config.User}}')" = '101'
+          for image in campussync-api:ci-${GITHUB_SHA} campussync-web:ci-${GITHUB_SHA}; do
+            docker run --rm --entrypoint sh "$image" -c 'test ! -e /app/.env && test ! -e /app/.env.qa && test ! -e /app/.git'
+          done
+      - name: Generate image SBOM and vulnerability/secret scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/campussync-scan"
+          for image in campussync-api:ci-${GITHUB_SHA} campussync-web:ci-${GITHUB_SHA}; do
+            name=${image%%:*}
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$RUNNER_TEMP/campussync-scan:/reports" \
+              aquasec/trivy:0.75.0 image --format cyclonedx \
+              --output "/reports/${name}.cdx.json" "$image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$RUNNER_TEMP/campussync-scan:/reports" \
+              aquasec/trivy:0.75.0 image --scanners vuln,secret,misconfig \
+              --format json --output "/reports/${name}.trivy.json" "$image"
+          done
+      - name: Upload image inspection evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: container-inspection-${{ github.run_id }}
+          path: ${{ runner.temp }}/campussync-scan/
+          retention-days: 14
+          if-no-files-found: error

@@ -1,0 +1,55 @@
+name: Disposable PostgreSQL Integration
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: disposable-integration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+      - name: Pin npm
+        run: npm install --global npm@12.2.1
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify Docker capacity
+        run: docker info --format 'engine={{.ServerVersion}} arch={{.Architecture}} memory={{.MemTotal}}'
+      - name: Run integration suites on isolated databases
+        env:
+          QA_EXTERNAL_DELIVERY: 'false'
+        run: npm run qa:run -- --suite integration --students 8
+      - name: Run physical operations suite on an isolated database
+        if: success()
+        env:
+          QA_EXTERNAL_DELIVERY: 'false'
+        run: npm run qa:run -- --suite operations --students 8
+      - name: Upload sanitized disposable-run census and cleanup records
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: disposable-qa-evidence-${{ github.run_id }}
+          path: |
+            .qa-runs/*/manifest.json
+            .qa-runs/*/result.json
+            .qa-runs/*/*census*.json
+            .qa-runs/*/cleanup.log
+          retention-days: 7
+          if-no-files-found: warn

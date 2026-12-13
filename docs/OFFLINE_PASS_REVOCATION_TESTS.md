@@ -1,7 +1,11 @@
-# Offline Pass Revocation Tests
+# Offline Pass Revocation and Replacement Tests — Milestone 12C.5B
 
-The My Stay screen revalidates saved pass identities against server booking/pass metadata when online and removes copies that are missing, non-active, or have a different pass ID/version. Expiration shown offline uses the device clock and is explicitly non-authoritative; online owner reconciliation removes expired copies. Logout and account switching clear that account’s stored copies best-effort and clear the tab owner selector.
+## Implemented behavior reviewed
 
-**Verified:** browser IndexedDB owner isolation and expiry cleanup (four assertions); server integration confirms pass metadata exposes institute scope, active status, and no token hash.
+When online, the student application revalidates session, current bookings, and saved pass identity/status/version. It removes missing, revoked, superseded, expired, or mismatched records from the owner-scoped IndexedDB vault. A disconnected device cannot learn about remote revocation. Downloaded PDFs, screenshots, or copied QR images cannot be remotely removed.
 
-**Not verified:** end-to-end revocation after cancellation, room change, or room swap; offline → reconnect transition with a real saved pass; service worker upgrade with saved passes; multi-tab synchronization. A download, screenshot, or copied QR image cannot be revoked remotely. Offline display never constitutes admission authorization.
+## Runtime status
+
+The disposable browser run `2adce79a2429` exercised a real issued pass through save, offline display, refresh, and device-clock expiration. It did **not** revoke or replace the booking in a second authorized session. Cancellation, room change, room swap, and post-reconnect pass reconciliation remain **NOT VERIFIED** in this milestone. Existing helper/source tests do not substitute for those browser scenarios.
+
+OFF-01 therefore remains open. Offline presentation is advisory only and never authorizes admission.

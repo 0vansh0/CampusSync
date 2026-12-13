@@ -1,32 +1,47 @@
-# Offline Digital Pass Lifecycle — Milestone 12C.5
+# Offline Digital Pass Lifecycle — Milestone 12C.5B Update
 
-## Scope and environment
+## Executed disposable browser run
 
-Tests use the disposable QA runner only. The runner creates a unique database, role, volume and app ports, captures census before/after each suite, disables external delivery, and removes the run-owned resources. Main `campussync` and persistent `campussync_qa` were not targets.
+Command: `npm run qa:run -- --suite offline-pass --students 8`
 
-| Run | Suite | Result | Census / cleanup |
+Run `2adce79a2429` passed 1/1 Playwright test against isolated database/role `campussync_test_2adce79a2429`, loopback port 55433, fixture version `12c1-v1`, and external delivery disabled. Baseline census was 15 users, 8 students, 3 hostels, 600 rooms, 1,500 beds, 0 bookings, and 0 outbox rows. Final pre-cleanup census recorded 1 synthetic booking and 2 outbox events. The runner verified cleanup of the run-owned database container and volume; the manual QA project was untouched.
+
+Sanitized diagnostic rerun `a57942fbb9bf` passed 1/1 with identical baseline/final census and verified cleanup. Its screenshots mask QR images; use these files for review and sharing. The diagnostic captured the worker script probe (HTTP 200, `text/javascript`), activated root-scoped worker, controller before and after refresh, and zero worker-registration warnings, worker console errors, or page errors. The service-worker script fetch is not exposed as a page response event by Playwright, so the test uses an explicit same-origin script probe alongside the actual controller evidence.
+
+The browser signed in the synthetic Phase 2 student, booked released compatible inventory, retrieved an API-issued pass, explicitly saved it, and inspected IndexedDB metadata without logging the QR payload. The saved row was owned by `demo-student-0001` / `demo-institute`, associated with the committed booking and issued pass, and had original saved/expiry timestamps.
+
+Worker diagnostic: secure context `http://127.0.0.1:5170`; scope `http://127.0.0.1:5170/`; script `/sw.js`; state `activated`; controller `/sw.js` before and after refresh. The browser navigated to the pass route and refreshed while network was disabled. The offline document showed the saved pass, synchronization/expiration information, and the warning that it cannot authorize admission. A clock-only browser test advanced beyond the recorded expiry; the expiry warning appeared and the QR image was hidden.
+
+Sanitized screenshots (synthetic pass only):
+
+![Online Digital Pass with QR image masked](../.qa-runs/a57942fbb9bf/artifacts/offline-pass-online.png)
+
+![Saved Digital Pass displayed offline with QR image masked](../.qa-runs/a57942fbb9bf/artifacts/offline-pass-offline.png)
+
+![Expired offline pass with QR hidden](../.qa-runs/a57942fbb9bf/artifacts/offline-pass-expired.png)
+
+Cache Storage contained the `campussync-shell-v2` offline shell, manifest, logo, and hashed static app assets. The test asserted no cached URL began with `/api/`. It did not find private API data in the inspected cache keys. Screenshots are retained with the run artifacts at `.qa-runs/2adce79a2429/artifacts/offline-pass-online.png`, `offline-pass-offline.png`, and `offline-pass-expired.png`.
+
+## Historical attempts retained
+
+| Run | Result | Finding | Cleanup |
 |---|---|---|---|
-| `733b0474291c` | `browser-smoke`, 8 synthetic students | PASS, 1/1 | 8 students before/after; zero bookings; run-owned volume cleanup verified |
-| `4a9071eea8ab` | `authenticated-a11y`, 8 synthetic students | PASS, 3/3 | census unchanged; run-owned volume cleanup verified |
-| `a9e41ca98284` | `realtime-browser`, 8 synthetic students | FAILED at test assertion | Booking/confirmation and 2 outbox events committed; pass endpoint returned HTTP 201 but the test incorrectly expected 200; cleanup verified |
-| `e7a17ba813e8` | `realtime-browser`, 8 synthetic students | FAILED | Booking and pass issue steps reached the explicit save stage; the app did not expose an active worker within the test; cleanup verified |
-| `08068583f552` | `realtime-browser`, 8 synthetic students | FAILED | Actual booking, pass issue, explicit save and IndexedDB record check passed; an activated worker was found, online refresh restored the saved-pass control, but the page remained uncontrolled after refresh; cleanup verified |
+| `a9e41ca98284` | Failed | Test expected 200 where pass issuance returned 201 | Verified |
+| `e7a17ba813e8` | Failed | No active worker surfaced in the test | Verified |
+| `08068583f552` | Failed | Active worker did not control refreshed page | Verified |
+| `9719e822b474` | Failed | Current baseline repeated worker-control failure; booking had committed before assertion | Verified |
+| `90fdb3f1b348` | Failed | Test helper incorrectly expected a student URL after admin login | Verified |
+| `c415df684d3b` | Failed | Selector expected “Get QR pass”; UI correctly showed “Refresh QR pass” | Verified |
+| `deb61e178fc7` | Failed after lifecycle assertions | Test used non-existent Prisma delegates for final DB assertion; offline navigation/refresh and expiry assertions had passed | Verified |
+| `8b721d1cea0d` | Failed before booking | Full-page navigation/refresh-token behavior returned to login; no booking was committed | Verified |
+| `2adce79a2429` | **Passed** | Dedicated offline scenario, worker control, offline refresh, expiry, Cache Storage inventory and DB record assertions | Verified |
+| `a9ffd72177ee` | **Passed** | Repeated full lifecycle and generated QR-masked screenshots | Verified |
+| `737564ce3af9` | Failed after lifecycle assertions | Test incorrectly expected the worker's network fetch to appear as a page response event | Verified |
+| `43006c2a59aa` | Failed before IndexedDB persistence assertion | IndexedDB row was not visible on the immediate read; run captured a transient save/read timing race | Verified |
+| `a57942fbb9bf` | **Passed** | Full lifecycle, explicit eventual IndexedDB persistence assertion, script probe, worker/controller/error diagnostics, and QR-masked screenshots | Verified |
 
-Fixture version was `12c1-v1`; source revision recorded by the runner was `af83e56ec5579fbf250515ddb2d268f0f2c5d119`; working tree was dirty. External delivery was disabled.
+All runs used generated disposable resources. No persistent `campussync_qa` or main `campussync` database was targeted.
 
-## Implementation inspected and changed
+## Closure status
 
-- The student Digital Pass card already requires an explicit “Save for offline use” action and has an explicit remove action. The saved record is restricted to pass/booking identity, institute/user ownership, stay identifiers/dates, saved/expiry times and the QR image data URL. It does not store authentication credentials or academic records.
-- The UI labels an offline copy as unverified and explicitly says it cannot authorize admission. An expired copy is now retained for an explanatory state, its QR is hidden, and the text says expiration is determined by the device clock. Online owner reconciliation still removes expired or superseded snapshots.
-- The service worker cache moved to `campussync-shell-v2`, deleting older CampusSync shell caches on activation. It continues to bypass `/api/` and serves the cached offline document on navigation failure.
-- The offline document now conditionally displays the latest saved pass only on `/student/stay/pass`, and only when a matching user+institute owner hint exists in tab-scoped `sessionStorage`. The hint contains identifiers, not an authentication token; logout/account-switch paths clear it, and logout/account switch also request IndexedDB owner cleanup. Offline display remains readable by someone controlling the browser profile/device.
-
-## Runtime evidence and limits
-
-The general authenticated profile smoke passed 1/1 in `733b0474291c`. The authenticated booking extension reached backend booking confirmation and actual pass issuance. In run `08068583f552`, it verified the explicitly saved pass in IndexedDB using sanitized metadata (owner, institute, booking/pass IDs, saved/expiry timestamps; QR payload omitted). It also verified that the active pass card returned after online refresh. However, after that refresh `navigator.serviceWorker.controller` remained null, so the browser was not intercepted by the worker and the offline refresh assertion was not executed. Runs `a9e41ca98284`, `e7a17ba813e8`, and `08068583f552` all performed run-owned cleanup; final disposable DB censuses retained one synthetic booking and two outbox events before removal where the booking had committed. No mutation targeted persistent QA or the main database.
-
-The offline shell uses the local device clock for display expiration and makes no authoritative validity claim. It cannot learn about remote revocation while disconnected. Downloaded PDFs, screenshots and QR images outside the app's storage cannot be remotely erased.
-
-## Remaining OFF-01 closure requirements
-
-OFF-01 remains OPEN. Although save and IndexedDB persistence are now verified with an issued synthetic pass, the service worker did not control the refreshed page; no offline refresh, expiration, revocation, replacement, logout, account-switch, or actual Cache Storage inspection result is claimed. The failure means the implemented offline shell viewer remains unverified in-browser. See `MILESTONE_12C_5_AUDIT.md` and `RELEASE_BLOCKERS.md`.
+Offline refresh and expiry are now demonstrated in a real browser. OFF-01 remains **OPEN — PARTIAL**: revocation after reconnect, replacement after room change/swap, account switching/logout cleanup, legacy worker/cache migration, and multi-tab behavior still lack end-to-end evidence. Offline data is origin-readable and a disconnected device cannot learn remote revocation.

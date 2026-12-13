@@ -43,3 +43,9 @@ After the targeted client correction in `apps/web/src/services/realtime.tsx`, ru
 Run `4a9e86896402` baseline/final census: 15 users, 8 students, 3 hostels, 600 rooms, 1,500 beds, zero bookings/outbox before; one booking, two outbox rows and one Digital Pass after. Runner cleanup verified the run-owned database/volume removal; manual QA and main databases were not targeted. The event was published and confirmed from PostgreSQL. Run output and sanitized artifacts are under `.qa-runs/4a9e86896402/` (local QA artifacts, not publication material).
 
 The current test does **not** cover hold release/expiration, cancellation, API restart, publication interruption, room change/swap, filtered pagination/sorting, or multi-tab same-session refresh. The outbox replay is a duplicate/older-event client-state test; it is not a worker interruption/recovery test. These remain open.
+
+## Milestone 12C.5B independent regression
+
+Run `572276cdcd52` (`npm run qa:run -- --suite realtime-browser --students 8`) passed 1/1 after the offline-pass assertions were separated from this test. Student A's actual booking propagated without refreshing: the administrator reservation row and confirmed-booking count updated, assigned staff expected arrivals updated, and Student B saw the bed unavailable. The unrelated student socket observed 0 domain events. Observer contexts were genuinely disconnected during the booking and recovered state on reconnect. PostgreSQL had one committed booking and two outbox rows before run-owned cleanup. Cleanup was verified.
+
+The outbox-created-to-browser-assertion proxy was 1,784 ms in this single run. It is not a paint timestamp or a percentile. Hold release/expiry/cancellation, outbox/API interruption, room change/swap, administrator filter coverage, 30 samples, and distributed Socket.IO behavior remain unverified.

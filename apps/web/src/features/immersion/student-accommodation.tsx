@@ -16,6 +16,10 @@ type StudentBookingRecord = { id: string; bedId: string; reference: string | nul
   bed: { label: string; room: { number: string; floor: { label: string; hostel: { id: string; name: string }; block: { name: string } | null } } } }
 type PhaseBed = { bedId: string; bedLabel: string; roomId: string; roomNumber: string; roomCapacity: number; floorId: string; floorLabel: string; floorLevel: number; blockName: string | null; hostelId: string; hostelName: string; status: 'AVAILABLE' | 'HELD' | 'BOOKED' | 'MAINTENANCE' | 'PROTECTED' | 'UNAVAILABLE'; restriction?: string | null }
 type PhaseHostel = { id: string; name: string; code: string; description: string; location: string; coverImage: string | null; facilities: string[]; releasedBeds: number; availableBeds: number; availableRooms: number }
+function hostelPhoto(hostel: Pick<PhaseHostel, 'name' | 'code'>) {
+  const identity = `${hostel.code} ${hostel.name}`.toLocaleLowerCase()
+  return identity.includes('kalam') ? '/images/landing/hostel-exterior.webp' : '/images/landing/hostel-card.webp'
+}
 type PhaseAvailability = {
   phase: { id: string; eventId: string; name: string; number: number; startsAt: string; endsAt: string; bookingOpen: string | null; bookingClose: string | null; instructions: string; timezone: string }
   attendanceConfirmed: boolean; accommodationRequested: boolean; bookingOpenNow: boolean
@@ -179,7 +183,7 @@ export function StudentPhaseBookingWindow({ phaseId, fullScreen = false, eventNa
     {fullScreen && routeHostelId && routeHostel && <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
       <nav aria-label="Accommodation breadcrumb" className="mb-4 text-xs text-slate-500"><Link to="/student/accommodation" className="underline underline-offset-2">Book accommodation</Link> / {routeRoomId ? <><Link to={`/student/accommodation/${routeHostel.id}`} className="underline underline-offset-2">{routeHostel.name}</Link> / Room {rooms.find(room => room[0].roomId === routeRoomId)?.[0]?.roomNumber ?? ''}</> : routeHostel.name}</nav>
       <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] sm:items-center">
-        <div className="aspect-[16/10] overflow-hidden rounded-2xl bg-slate-100">{routeHostel.coverImage ? <img src={routeHostel.coverImage} alt={`${routeHostel.name} photo`} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center px-6 text-center text-sm text-slate-500">{t('accommodation.detailPhotoMissing')}</div>}</div>
+        <div className="aspect-[16/10] overflow-hidden rounded-2xl bg-slate-100"><img src={routeHostel.coverImage || hostelPhoto(routeHostel)} alt={`Hostel at IIT Patna · ${routeHostel.name}`} className="h-full w-full object-cover" /></div>
         <div><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{routeHostel.code} · {routeHostel.location || 'Campus location not configured'}</p><h2 className="mt-1 font-serif text-3xl font-bold tracking-tight text-slate-950">{routeHostel.name}</h2><p className="mt-2 text-xs text-slate-600">{t('accommodation.categoryPolicy')}</p>{routeHostel.description && <p className="mt-3 text-sm leading-6 text-slate-600">{routeHostel.description}</p>}{routeHostel.facilities.length > 0 && <p className="mt-3 text-sm text-slate-700"><span className="font-medium">Configured facilities:</span> {routeHostel.facilities.join(' · ')}</p>}<div className="mt-4 flex flex-wrap gap-3 text-sm"><span><strong>{routeHostel.availableRooms}</strong> rooms with available beds</span><span><strong>{routeHostel.availableBeds}</strong> available beds</span></div><p className="mt-2 text-xs text-slate-500">{t('accommodation.schematicNotice')}</p></div>
       </div>
       {routeRoomId && <p className="mt-4 rounded-xl bg-slate-50 p-3 text-sm font-medium text-slate-800">Individual bed availability · Room {rooms.find(room => room[0].roomId === routeRoomId)?.[0]?.roomNumber ?? 'selected room'}</p>}
@@ -198,8 +202,7 @@ export function StudentPhaseBookingWindow({ phaseId, fullScreen = false, eventNa
       </div>
       {visibleHostels.length ? <div className="mt-8 grid grid-cols-1 gap-8 md:grid-cols-2">
         {visibleHostels.map(hostel => <article key={hostel.id} className="min-w-0">
-          <div className="aspect-[16/9] w-full overflow-hidden rounded-xl bg-slate-200"><img src={hostel.coverImage || '/images/landing/hostel-card.webp'} alt={hostel.coverImage ? `${hostel.name} photo` : 'Illustrative hostel exterior, not matched to this hostel'} loading="lazy" decoding="async" className="h-full w-full object-cover" /></div>
-          <p className="mt-1.5 text-right text-[11px] text-slate-500">Illustrative photo</p>
+          <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl bg-slate-100"><img src={hostelPhoto(hostel)} alt={`Hostel at IIT Patna · ${hostel.name}`} loading="lazy" className="h-full w-full object-cover" /></div>
           <div className="mt-3 flex items-start justify-between gap-4"><div className="min-w-0"><p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{hostel.code} · {hostel.location || 'Campus location not configured'}</p><h4 className="mt-1 font-serif text-2xl font-bold tracking-tight text-slate-950 sm:text-[26px]">{hostel.name}</h4></div><div className="shrink-0 text-right"><p className="font-serif text-3xl font-bold leading-none text-slate-950 sm:text-[34px]">{hostel.availableBeds}</p><p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Beds available</p></div></div>
           {hostel.description && <p className="mt-2 line-clamp-2 text-sm text-slate-600">{hostel.description}</p>}
           {!!hostel.facilities.length && <p className="mt-2 text-xs text-slate-600">{hostel.facilities.join(' · ')}</p>}

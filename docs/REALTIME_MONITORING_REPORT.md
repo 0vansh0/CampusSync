@@ -1,0 +1,5 @@
+# Realtime monitoring report
+
+The existing Socket.IO authentication, scoped rooms, outbox and API publisher are unchanged. The API records current connected sockets, total connects/disconnects, failed handshakes, local outbox publication successes/failures, and delay from outbox creation to the local `io.emit` plus database published mark. Delay percentiles are based on the last 256 samples and withheld below 20 samples. No event body, room, user, institute, booking ID, or tenant label is captured.
+
+`published` means the API's local emit and outbox state update completed; it does not prove a client received/rendered the event. Failed handshakes are only a server-observable proxy for connection retries; the browser's retry-attempt count is unavailable. Counters are process-local and reset on API restart. Optional Redis adapter readiness remains the existing behavior; these measurements do not establish cross-instance delivery or scalability. No realtime interruption or browser delivery test ran here.

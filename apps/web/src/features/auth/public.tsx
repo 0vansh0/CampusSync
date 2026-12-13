@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, Eye, EyeOff, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Link, Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -21,10 +21,9 @@ const demos = import.meta.env.DEV ? [
 const demoPassword = import.meta.env.DEV ? '__CAMPUS_DEMO_PASSWORD__' : ''
 type LoginSchedule = { items: Array<{ name: string; location: string | null; timezone: string; phases: Array<{ number: number; name: string; status: string; accommodationStart: string; accommodationEnd: string }> }> }
 const loginShowcaseSlides = [
-  { src: '/images/landing/hostel-mess.webp', caption: 'Campus courtyard' },
-  { src: '/images/landing/campus-sunset.webp', caption: 'Bihta campus' },
-  { src: '/images/landing/hostel-exterior.webp', caption: 'Hostel exterior' },
-  { src: '/images/landing/mess.webp', caption: 'Hostel mess' },
+  { src: '/images/landing/hostel-mess.webp', alt: 'Campus courtyard building reflected in water', caption: 'Hostel mess' },
+  { src: '/images/landing/campus-sunset.webp', alt: 'Bihta campus buildings at sunset', caption: 'Bihta campus' },
+  { src: '/images/landing/hostel-exterior.webp', alt: 'Hostel exterior at IIT Patna', caption: 'Hostel exterior' },
 ]
 const loginShowcaseSteps = [
   '1 · Confirm your phase and roommates',
@@ -108,17 +107,16 @@ export function Login() {
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">{demos.map(([name, address]) => { const selected = selectedDemo === address; return <Button key={address} type="button" variant="outline" className={`h-auto rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${selected ? 'border-[#052C65] bg-[#052C65]/5 text-[#052C65]' : 'border-slate-200 bg-white text-slate-800 hover:border-[#052C65] hover:bg-slate-50'}`} disabled={mutation.isPending || !demoPassword} aria-pressed={selected} onClick={() => { mutation.reset(); setValidation(''); setSelectedDemo(address); setEmail(address); setPassword(demoPassword) }}>{name}</Button>})}</div>
         </div>}
       </motion.div>
-      <p className="max-w-sm text-xs leading-relaxed text-slate-500"><ShieldCheck size={15} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />{t('auth.unofficial')}</p>
     </section>
     <aside className="relative hidden min-h-screen flex-col justify-center overflow-hidden bg-[#052C65] px-14 text-white lg:flex xl:px-20">
       <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
         <AnimatePresence initial={false} mode="wait">
-          <motion.img key={loginShowcaseSlides[showcaseSlide].src} src={loginShowcaseSlides[showcaseSlide].src} alt="" aria-hidden="true" initial={reduceMotion ? false : { opacity: 0, scale: 1.06 }} animate={{ opacity: 1, scale: 1 }} exit={reduceMotion ? undefined : { opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 1.2, ease: 'easeInOut' }} className="absolute inset-0 h-full w-full object-cover" />
+          <motion.img key={loginShowcaseSlides[showcaseSlide % loginShowcaseSlides.length].src} src={loginShowcaseSlides[showcaseSlide % loginShowcaseSlides.length].src} alt="" className="absolute inset-0 size-full object-cover" initial={reduceMotion ? false : { opacity: 0, scale: 1.03 }} animate={{ opacity: 1, scale: 1 }} exit={reduceMotion ? undefined : { opacity: 0 }} transition={{ opacity: { duration: reduceMotion ? 0 : 0.9 }, scale: { duration: reduceMotion ? 0 : 8, ease: 'easeOut' } }} />
         </AnimatePresence>
-        <div className="absolute inset-0 bg-gradient-to-b from-[#0A2B66]/70 via-[#0A2B66]/75 to-[#071F4D]/88" />
+        <div className="absolute inset-0 bg-[#0A2B66]/78" />
       </div>
       <motion.div {...cardMotion} transition={{ duration: reduceMotion ? 0 : 0.5, delay: reduceMotion ? 0 : 0.08 }} className="relative z-10 max-w-lg">
-        <span className="inline-flex items-center rounded-full bg-white/15 px-3.5 py-1 text-xs font-semibold text-white/95 backdrop-blur-md">December 2026 · IIT Patna</span>
+        <span className="inline-flex items-center rounded-full bg-white/15 px-3.5 py-1 text-xs font-semibold text-white/95 backdrop-blur-md">December 2026</span>
         <h2 className="mt-5 text-4xl font-bold leading-[1.12] tracking-tight text-white xl:text-[46px]">Your hostel, sorted before you arrive.</h2>
         <div className="mt-6 min-h-[28px] text-base font-medium text-white/95 xl:text-[17px]" aria-live="polite">
           <AnimatePresence mode="wait" initial={false}>
@@ -140,7 +138,7 @@ export function Login() {
         {scheduleQuery.isError && <p className="mt-3 text-sm text-white/80">Published phase dates could not be loaded.</p>}
         {!scheduleQuery.isError && !scheduleQuery.isPending && publicPhases.length === 0 && <p className="mt-3 text-sm text-white/80">No published phase dates are available.</p>}
       </motion.div>
-      <p className="absolute bottom-6 right-7 z-10 text-xs font-semibold tracking-wide text-white/90">{loginShowcaseSlides[showcaseSlide].caption}</p>
+      <p className="absolute bottom-6 right-7 z-10 text-xs font-semibold tracking-wide text-white/90">{loginShowcaseSlides[showcaseSlide % loginShowcaseSlides.length].caption}</p>
     </aside>
   </main>
 }

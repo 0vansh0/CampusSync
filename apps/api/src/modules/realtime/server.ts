@@ -7,6 +7,8 @@ import type { PrismaClient, Role } from '@prisma/client'
 import type { RealtimeEvent, RealtimeEventType } from '@campussync/shared'
 import type { Config } from '../../config/env.js'
 import { claimOutboxBatch } from './outbox.js'
+import { recordRealtimeConnection, recordRealtimePublish } from '../observability/metrics.js'
+import { log } from '../observability/logger.js'
 
 const issuer = 'campussync'
 const eventName = 'domain:event'
@@ -46,23 +48,24 @@ export function createRealtimeServer(httpServer: HttpServer, db: PrismaClient, c
   io.use(async (socket, next) => {
     try {
       const token = socket.handshake.auth?.token
-      if (typeof token !== 'string' || token.length > 4096) return next(new Error('Authentication required.'))
+      if (typeof token !== 'string' || token.length > 4096) { recordRealtimeConnection('failed'); return next(new Error('Authentication required.')) }
       const payload = jwt.verify(token, config.ACCESS_TOKEN_SECRET, { algorithms: ['HS256'], issuer, audience: 'campussync-api' })
       if (typeof payload === 'string' || typeof payload.sid !== 'string' || typeof payload.sub !== 'string') return next(new Error('Authentication required.'))
       const session = await db.refreshSession.findFirst({
         where: { id: payload.sid, userId: payload.sub, expiresAt: { gt: new Date() } },
         select: { user: { select: { id: true, role: true, isDemo: true } } },
       })
-      if (!session || (config.NODE_ENV === 'production' && session.user.isDemo)) return next(new Error('Authentication required.'))
-      if (typeof payload.exp !== 'number') return next(new Error('Authentication required.'))
+      if (!session || (config.NODE_ENV === 'production' && session.user.isDemo)) { recordRealtimeConnection('failed'); return next(new Error('Authentication required.')) }
+      if (typeof payload.exp !== 'number') { recordRealtimeConnection('failed'); return next(new Error('Authentication required.')) }
       socket.data.user = { id: session.user.id, role: session.user.role as Role }
       socket.data.sessionId = payload.sid
       socket.data.accessExpiresAt = payload.exp * 1000
       next()
-    } catch { next(new Error('Authentication required.')) }
+    } catch { recordRealtimeConnection('failed'); next(new Error('Authentication required.')) }
   })
 
   io.on('connection', async socket => {
+    recordRealtimeConnection('connected')
     const client = socket as unknown as AuthenticatedSocket & { data: { user: { id: string; role: Role } } }
     const { id: userId, role } = client.data.user
     const sessionId = String(socket.data.sessionId)
@@ -73,7 +76,7 @@ export function createRealtimeServer(httpServer: HttpServer, db: PrismaClient, c
         .then(session => { if (!session) socket.disconnect(true) })
         .catch(() => socket.disconnect(true))
     }, 30_000)
-    socket.once('disconnect', () => { clearTimeout(expiryTimer); clearInterval(sessionTimer) })
+    socket.once('disconnect', () => { clearTimeout(expiryTimer); clearInterval(sessionTimer); recordRealtimeConnection('disconnected') })
     try {
       await client.join(userRoom(userId))
       if (role === 'ADMIN') {
@@ -122,12 +125,15 @@ export function createRealtimeServer(httpServer: HttpServer, db: PrismaClient, c
       try {
         io.to(rooms).emit(eventName, message)
         await db.realtimeOutbox.update({ where: { id: item.id }, data: { publishedAt: new Date(), lockedUntil: null, lastError: null } })
+        recordRealtimePublish('published', Date.now() - item.createdAt.getTime())
       } catch (error) {
+        recordRealtimePublish('failed')
         const delay = Math.min(60_000, 1000 * 2 ** Math.min(item.attempts, 6))
         await db.realtimeOutbox.update({ where: { id: item.id }, data: {
           availableAt: new Date(Date.now() + delay), lockedUntil: null,
           lastError: error instanceof Error ? error.name.slice(0, 80) : 'UnknownError',
         } }).catch(() => undefined)
+        log('error', 'realtime.outbox.publish_failed', { errorCategory: error instanceof Error ? error.name : 'UnknownError' })
       }
     }
   }
