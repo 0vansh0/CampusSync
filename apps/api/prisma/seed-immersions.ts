@@ -30,16 +30,18 @@ const phaseProgrammeRows = [
   { id: 'demo-programme-bba', code: 'DEMO-BBA', name: 'BBA Hybrid' },
   { id: 'demo-programme-bba-mba', code: 'DEMO-BBA-MBA', name: 'BBA–MBA Hybrid' },
 ]
-const phaseOneRules = [
-  ...phaseProgrammeRows.slice(0,3).map(programme => ({ programmeCode: programme.code, specializationMode: 'SELECTED', specializationCodes: ['AICS','CSDA'], semesterOrdinals: [1,2,4], batchIds: [], cohortIds: [], requireVerified: true, requireActive: true })),
-  { programmeCode: 'DEMO-BSC', specializationMode: 'SELECTED', specializationCodes: ['CSDA'], semesterOrdinals: [5], batchIds: [], cohortIds: [], requireVerified: true, requireActive: true },
-  ...phaseProgrammeRows.slice(3).map(programme => ({ programmeCode: programme.code, specializationMode: 'UNRESTRICTED', specializationCodes: [], semesterOrdinals: [1], batchIds: [], cohortIds: [], requireVerified: true, requireActive: true })),
-]
-const phaseTwoRules = [
-  ...phaseProgrammeRows.slice(0,3).map(programme => ({ programmeCode: programme.code, specializationMode: 'SELECTED', specializationCodes: ['AICS','CSDA'], semesterOrdinals: [3,6], batchIds: [], cohortIds: [], requireVerified: true, requireActive: true })),
-  { programmeCode: 'DEMO-BS', specializationMode: 'SELECTED', specializationCodes: ['AICS','CSDA'], semesterOrdinals: [7], batchIds: [], cohortIds: [], requireVerified: true, requireActive: true },
-  ...phaseProgrammeRows.slice(3).map(programme => ({ programmeCode: programme.code, specializationMode: 'UNRESTRICTED', specializationCodes: [], semesterOrdinals: [3,5], batchIds: [], cohortIds: [], requireVerified: true, requireActive: true })),
-]
+const rulesForSemesters = (semesterOrdinals: number[]) => phaseProgrammeRows.map((programme, index) => ({
+  programmeCode: programme.code,
+  specializationMode: index < 3 ? 'SELECTED' : 'UNRESTRICTED',
+  specializationCodes: index < 3 ? ['AICS', 'CSDA'] : [],
+  semesterOrdinals,
+  batchIds: [],
+  cohortIds: [],
+  requireVerified: true,
+  requireActive: true,
+}))
+const phaseOneRules = rulesForSemesters([1, 2, 3])
+const phaseTwoRules = rulesForSemesters([4, 5, 6, 7])
 const room = (hostel: string, room: string, floor = 1) => 'demo-' + hostel + '-floor-' + floor + '-room-' + floor + '-' + room
 
 async function academicFoundation() {
@@ -115,7 +117,7 @@ async function decemberPhasePreview() {
   const turnoverEnd = new Date('2026-12-20T08:30:00.000Z')
   const start2 = turnoverEnd
   const end2 = new Date('2026-12-29T04:30:00.000Z')
-  const groupClose = new Date('2026-12-05T18:29:00.000Z')
+  const registrationDeadline = new Date('2026-12-05T18:29:00.000Z')
   const adminExists = await db.user.findUnique({ where: { id: admin }, select: { id: true } })
   await db.programme.upsert({ where: { id: 'demo-programme-multiphase' }, create: { id: 'demo-programme-multiphase', instituteId, code: 'DEMO-MULTI', name: 'Multi-phase demonstration event' }, update: { name: 'Multi-phase demonstration event', archivedAt: null } })
   const event = await db.immersionEvent.upsert({
@@ -125,13 +127,13 @@ async function decemberPhasePreview() {
   })
   const phaseBase = { eventId: event.id, status: 'PUBLISHED' as const, turnoverBufferMinutes: 1680, instructions: 'Synthetic demonstration phase. Bring institute identification for arrival verification.' }
   const phase1 = await db.immersionPhase.upsert({ where: { eventId_number: { eventId: event.id, number: 1 } }, create: {
-    id: phase1Id, ...phaseBase, name: 'Phase 1', number: 1, accommodationStart: start1, accommodationEnd: end1, registrationOpen: new Date('2026-11-30T18:30:00.000Z'), registrationDeadline: groupClose, bookingOpen: new Date('2026-11-30T18:30:00.000Z'), bookingClose: start1, groupOpen: new Date('2026-11-30T18:30:00.000Z'), groupClose, checkInOpen: start1, checkInClose: end1,
-    checkoutDeadline: end1, rules: phaseOneRules, policy: { groups: true, maxGroupSize: 2 }, publishedAt: new Date(),
-  }, update: { ...phaseBase, name: 'Phase 1', accommodationStart: start1, accommodationEnd: end1, registrationOpen: new Date('2026-11-30T18:30:00.000Z'), registrationDeadline: groupClose, bookingOpen: new Date('2026-11-30T18:30:00.000Z'), bookingClose: start1, groupOpen: new Date('2026-11-30T18:30:00.000Z'), groupClose, checkInOpen: start1, checkInClose: end1, checkoutDeadline: end1, rules: phaseOneRules, policy: { groups: true, maxGroupSize: 2 }, publishedAt: new Date() } })
+    id: phase1Id, ...phaseBase, name: 'Phase 1', number: 1, accommodationStart: start1, accommodationEnd: end1, registrationOpen: new Date('2026-11-30T18:30:00.000Z'), registrationDeadline, bookingOpen: new Date('2026-11-30T18:30:00.000Z'), bookingClose: start1, checkInOpen: start1, checkInClose: end1,
+    checkoutDeadline: end1, rules: phaseOneRules, policy: {}, publishedAt: new Date(),
+  }, update: { ...phaseBase, name: 'Phase 1', accommodationStart: start1, accommodationEnd: end1, registrationOpen: new Date('2026-11-30T18:30:00.000Z'), registrationDeadline, bookingOpen: new Date('2026-11-30T18:30:00.000Z'), bookingClose: start1, checkInOpen: start1, checkInClose: end1, checkoutDeadline: end1, rules: phaseOneRules, policy: {}, publishedAt: new Date() } })
   const phase2 = await db.immersionPhase.upsert({ where: { eventId_number: { eventId: event.id, number: 2 } }, create: {
-    id: phase2Id, ...phaseBase, name: 'Phase 2', number: 2, accommodationStart: start2, accommodationEnd: end2, registrationOpen: new Date('2026-11-30T18:30:00.000Z'), registrationDeadline: groupClose, groupOpen: new Date('2026-11-30T18:30:00.000Z'), groupClose, bookingOpen: new Date('2026-11-30T18:30:00.000Z'), bookingClose: start2,
-    checkInOpen: start2, checkInClose: end2, checkoutDeadline: end2, rules: phaseTwoRules, policy: { groups: true, maxGroupSize: 2 }, publishedAt: new Date(),
-  }, update: { ...phaseBase, name: 'Phase 2', accommodationStart: start2, accommodationEnd: end2, registrationOpen: new Date('2026-11-30T18:30:00.000Z'), registrationDeadline: groupClose, groupOpen: new Date('2026-11-30T18:30:00.000Z'), groupClose, bookingOpen: new Date('2026-11-30T18:30:00.000Z'), bookingClose: start2, checkInOpen: start2, checkInClose: end2, checkoutDeadline: end2, rules: phaseTwoRules, policy: { groups: true, maxGroupSize: 2 }, publishedAt: new Date() } })
+    id: phase2Id, ...phaseBase, name: 'Phase 2', number: 2, accommodationStart: start2, accommodationEnd: end2, registrationOpen: new Date('2026-11-30T18:30:00.000Z'), registrationDeadline, bookingOpen: new Date('2026-11-30T18:30:00.000Z'), bookingClose: start2,
+    checkInOpen: start2, checkInClose: end2, checkoutDeadline: end2, rules: phaseTwoRules, policy: {}, publishedAt: new Date(),
+  }, update: { ...phaseBase, name: 'Phase 2', accommodationStart: start2, accommodationEnd: end2, registrationOpen: new Date('2026-11-30T18:30:00.000Z'), registrationDeadline, bookingOpen: new Date('2026-11-30T18:30:00.000Z'), bookingClose: start2, checkInOpen: start2, checkInClose: end2, checkoutDeadline: end2, rules: phaseTwoRules, policy: {}, publishedAt: new Date() } })
 
   const profiles = await db.studentProfile.findMany({ where: { id: { in: ['demo-student-0001', 'demo-student-0002', 'demo-student-0003', 'demo-student-0004'] } }, include: { user: { select: { id: true } } } })
   const p1 = profiles.find(profile => profile.id === 'demo-student-0001')
@@ -159,15 +161,10 @@ async function decemberPhasePreview() {
       update: { attendance: 'ATTENDING', accommodation: true } })
   }
 
-  const group = await db.roommateGroup.upsert({ where: { id: 'demo-dec-2026-phase-2-group' }, create: {
-    id: 'demo-dec-2026-phase-2-group', eventId: event.id, phaseId: phase2.id, name: 'Synthetic Phase 2 roommate group', leaderStudentId: p1?.id ?? 'demo-student-0001', targetSize: 2, category: 'MEN', status: 'READY',
-  }, update: { eventId: event.id, phaseId: phase2.id, name: 'Synthetic Phase 2 roommate group', targetSize: 2, category: 'MEN', status: 'READY' } })
-  for (const profile of [p1, p2]) if (profile) await db.groupMembership.upsert({ where: { groupId_studentId: { groupId: group.id, studentId: profile.id } }, create: { eventId: event.id, groupId: group.id, studentId: profile.id, status: 'ACTIVE', consentAt: new Date('2026-12-03T00:00:00.000Z') }, update: { eventId: event.id, status: 'ACTIVE', consentAt: new Date('2026-12-03T00:00:00.000Z'), endedAt: null } })
-  await db.bookingPolicy.upsert({ where: { eventId: event.id }, create: { eventId: event.id, settings: { mode: 'FIRST_COME', individual: true, groups: true, maxGroupSize: 2, maxActive: 1, holdMinutes: 5, waitlist: true } }, update: { settings: { mode: 'FIRST_COME', individual: true, groups: true, maxGroupSize: 2, maxActive: 1, holdMinutes: 5, waitlist: true } } })
+  await db.bookingPolicy.upsert({ where: { eventId: event.id }, create: { eventId: event.id, settings: { mode: 'FIRST_COME', individual: true, maxActive: 1, holdMinutes: 5, waitlist: true } }, update: { settings: { mode: 'FIRST_COME', individual: true, maxActive: 1, holdMinutes: 5, waitlist: true } } })
   if (p1) await db.notification.createMany({ data: [
     { eventId: event.id, userId: p1.userId, key: 'demo-phase2-published', title: 'Phase 2 immersion is published', body: 'Your December 2026 campus dates are 20–29 December. Check your schedule and arrival instructions.' },
     { eventId: event.id, userId: p1.userId, key: 'demo-phase2-beds-released', title: 'Phase 2 hostel inventory released', body: 'Synthetic Phase 2 hostel inventory is available for the published immersion.' },
-    { eventId: event.id, userId: p1.userId, key: 'demo-roommate-consent-ready', title: 'Roommate group consent complete', body: 'Both members of your synthetic Phase 2 group have confirmed.' },
   ], skipDuplicates: true })
 
   const maintenanceWindow = { cancelledAt: null, startsAt: { lt: end2 }, OR: [{ endsAt: null }, { endsAt: { gt: start1 } }] }
@@ -239,7 +236,7 @@ async function fixture(name: string, semester: number, arrival: Date, scopes: Dr
     location: 'IIT Patna demonstration campus', description: 'Synthetic hybrid programme campus immersion for the unofficial CampusSync prototype.',
     instructions: 'Bring your programme materials. Confirm attendance and review the published campus schedule before travelling.',
     emergencyContact: 'Campus demonstration help desk · demo-help@campussync.example',
-    policy: { mode: 'FIRST_COME', individual: true, groups: semester >= 3, maxGroupSize: 6, maxActive: 1, roomCapacities: [], hostelIds: [],
+    policy: { mode: 'FIRST_COME', individual: true, maxActive: 1, roomCapacities: [], hostelIds: [],
       holdMinutes: 5, waitlist: false, cancellation: '', roomChanges: '', priority: '', specialRules: '' },
     schedule: { arrival: iso(arrival,0), departure: iso(arrival,3), accommodationStart: iso(arrival,-1), accommodationEnd: iso(arrival,4),
       registrationDeadline: iso(arrival,-8), bookingOpen: iso(arrival,-6), bookingClose: iso(arrival,-2), checkInOpen: iso(arrival,-0.125), checkInClose: iso(arrival,0.5) },

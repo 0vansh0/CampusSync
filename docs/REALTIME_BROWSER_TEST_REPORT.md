@@ -32,7 +32,7 @@ Earlier disposable attempts (`24219326eb0a`, `6d778f18a21d`, `3061faae02d1`) fai
 
 Duplicate/out-of-order injection, reconnect recovery, worker/API interruption, hold release/expiry/cancellation, room change/swap propagation, broad filters/pagination, broad socket authorization, and multi-instance behavior were not verified. RTA-01 therefore remains open.
 
-See [MILESTONE_12C_3_AUDIT.md](MILESTONE_12C_3_AUDIT.md) and [REALTIME_PROPAGATION_LATENCY.md](REALTIME_PROPAGATION_LATENCY.md).
+See [archive/MILESTONE_12C_3_AUDIT.md](archive/MILESTONE_12C_3_AUDIT.md) and [REALTIME_PROPAGATION_LATENCY.md](REALTIME_PROPAGATION_LATENCY.md).
 
 ## Milestone 12C.3B recovery rerun — 2026-12-10
 

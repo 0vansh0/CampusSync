@@ -19,6 +19,7 @@ enum CommunicationChannel {
   EMAIL
   SMS
   WHATSAPP
+  PUSH
 }
 
 enum CommunicationDeliveryStatus {
@@ -62,6 +63,11 @@ model User {
   supportHistory                   SupportTicketHistory[]  @relation("SupportHistoryActor")
   uploadedSupportAttachments      SupportAttachment[]
   assistantConversations          AssistantConversation[]
+  communicationConsentEvents      CommunicationConsentEvent[]
+  pushSubscriptions                PushSubscription[]
+  reviewedPrivacyRequests         StudentPrivacyRequest[] @relation("PrivacyRequestReviewer")
+  privacyRequests                 StudentPrivacyRequest[] @relation("PrivacyRequestSubject")
+  updatedFeatureFlags             FeatureFlag[] @relation("FeatureFlagUpdater")
 
   @@index([role])
 }
@@ -87,13 +93,6 @@ model StudentProfile {
   bookingWindows        BookingWindow[]
   bookings              StudentBooking[]
   waitlistEntries       BookingWaitlistEntry[]
-  groupMemberships      GroupMembership[]
-  ledRoommateGroups     RoommateGroup[]          @relation("RoommateGroupLeader")
-  groupInvitations      GroupInvitation[]        @relation("GroupInvitationRecipient")
-  sentInvitations       GroupInvitation[]        @relation("GroupInvitationSender")
-  groupProposals        GroupBookingProposal[]
-  groupConsents         GroupBookingConsent[]
-  proposedAssignments   ProposedBedAssignment[]
   phaseEligibility      PhaseEligibility[]
   phaseRegistrations    PhaseRegistration[]
   keyCustodies          KeyCustody[]
@@ -247,6 +246,8 @@ model Hostel {
   location               String                  @default("")
   coverImage             String?
   facilities             String[]                @default([])
+  featureFlags           FeatureFlag[]
+  pilotTelemetry         PilotTelemetry[]
   contact                String?
   status                 InventoryStatus         @default(ACTIVE)
   maintenance            Maintenance[]
@@ -348,7 +349,6 @@ model Bed {
   studentBookings            StudentBooking[]
   waitlistOffers             WaitlistOffer[]
   proposedRoomChanges        RoomChangeRequest[] @relation("RoomChangeProposedBed")
-  proposedAssignments        ProposedBedAssignment[]
   readiness                  RoomReadiness[]
   keyAssets                  KeyAsset[]
   physicalAdmissions         PhysicalAdmission[]
@@ -405,8 +405,6 @@ model ImmersionEvent {
   bookings             StudentBooking[]
   roommateInvitations  RoomInvitation[]
   waitlistEntries      BookingWaitlistEntry[]
-  roommateGroups       RoommateGroup[]
-  groupProposals       GroupBookingProposal[]
   phases               ImmersionPhase[]
   supportTickets       SupportTicket[]
 
@@ -535,8 +533,6 @@ model ImmersionPhase {
   accommodationEnd          DateTime               @db.Timestamptz(3)
   bookingOpen               DateTime?              @db.Timestamptz(3)
   bookingClose              DateTime?              @db.Timestamptz(3)
-  groupOpen                 DateTime?              @db.Timestamptz(3)
-  groupClose                DateTime?              @db.Timestamptz(3)
   registrationOpen          DateTime?              @db.Timestamptz(3)
   registrationDeadline      DateTime?              @db.Timestamptz(3)
   checkInOpen               DateTime?              @db.Timestamptz(3)
@@ -556,7 +552,6 @@ model ImmersionPhase {
   allocations               PhaseBedAllocation[]
   bookings                  StudentBooking[]
   roommateInvitations       RoomInvitation[]
-  groups                    RoommateGroup[]
   waitlistEntries           BookingWaitlistEntry[]
   waitlistOffers            WaitlistOffer[]
   roomChangeRequests        RoomChangeRequest[]
@@ -1623,38 +1618,6 @@ enum RoomSwapStatus {
   CONFLICT_REVIEW
 }
 
-enum RoommateGroupStatus {
-  FORMING
-  READY
-  BOOKING_IN_PROGRESS
-  BOOKED
-  WAITLISTED
-  REALLOCATION_REQUIRED
-  DISSOLVED
-  ARCHIVED
-}
-
-enum GroupMemberStatus {
-  ACTIVE
-  LEFT
-  REMOVED
-}
-
-enum GroupInvitationStatus {
-  PENDING
-  ACCEPTED
-  DECLINED
-  EXPIRED
-  REVOKED
-  CANCELLED
-}
-
-enum GroupInvitationType {
-  ROLL_NUMBER
-  CODE
-  LINK
-}
-
 enum RoomInvitationStatus {
   PENDING
   ACCEPTED
@@ -1667,23 +1630,6 @@ enum RoomInvitationType {
   LINK
   CODE
   ROLL_NUMBER
-}
-
-enum GroupProposalStatus {
-  DRAFT
-  AWAITING_CONSENT
-  READY_FOR_HOLD
-  HOLD_ACTIVE
-  CONFIRMED
-  EXPIRED
-  REJECTED
-  CANCELLED
-}
-
-enum GroupConsentDecision {
-  APPROVED
-  REJECTED
-  WITHDRAWN
 }
 
 model StudentBooking {
@@ -1706,10 +1652,6 @@ model StudentBooking {
   updatedAt           DateTime                 @updatedAt
   cancelledAt         DateTime?
   rulesAcknowledgedAt DateTime?
-  groupId             String?
-  group               RoommateGroup?           @relation(fields: [groupId], references: [id], onDelete: Restrict)
-  proposalId          String?
-  proposal            GroupBookingProposal?    @relation(fields: [proposalId], references: [id], onDelete: Restrict)
   history             StudentBookingHistory[]
   passes              DigitalAllotmentPass[]
   arrivalSlots        ArrivalSlotReservation[]
@@ -1753,70 +1695,6 @@ model RealtimeOutbox {
   @@index([publishedAt, availableAt, lockedUntil, createdAt])
   @@index([eventId, createdAt])
   @@index([type, aggregateId])
-}
-
-model RoommateGroup {
-  id              String                   @id @default(cuid())
-  eventId         String
-  event           ImmersionEvent           @relation(fields: [eventId], references: [id], onDelete: Restrict)
-  phaseId         String?
-  phase           ImmersionPhase?          @relation(fields: [phaseId], references: [id], onDelete: Restrict)
-  name            String
-  leaderStudentId String
-  leader          StudentProfile           @relation("RoommateGroupLeader", fields: [leaderStudentId], references: [id], onDelete: Restrict)
-  targetSize      Int                      @default(2)
-  category        String
-  status          RoommateGroupStatus      @default(FORMING)
-  createdAt       DateTime                 @default(now())
-  updatedAt       DateTime                 @updatedAt
-  lastActivityAt  DateTime                 @default(now())
-  members         GroupMembership[]
-  invitations     GroupInvitation[]
-  preference      RoommateGroupPreference?
-  proposals       GroupBookingProposal[]
-  bookings        StudentBooking[]
-
-  @@unique([id, eventId])
-  @@index([eventId, status, lastActivityAt])
-  @@index([leaderStudentId, eventId])
-}
-
-model GroupMembership {
-  id        String            @id @default(cuid())
-  eventId   String
-  groupId   String
-  group     RoommateGroup     @relation(fields: [groupId, eventId], references: [id, eventId], onDelete: Restrict)
-  studentId String
-  student   StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  status    GroupMemberStatus @default(ACTIVE)
-  joinedAt  DateTime          @default(now())
-  endedAt   DateTime?
-  consentAt DateTime
-  createdAt DateTime          @default(now())
-  updatedAt DateTime          @updatedAt
-
-  @@unique([groupId, studentId])
-  @@index([eventId, studentId, status])
-  @@index([groupId, status])
-}
-
-model GroupInvitation {
-  id                 String                @id @default(cuid())
-  groupId            String
-  group              RoommateGroup         @relation(fields: [groupId], references: [id], onDelete: Restrict)
-  inviterStudentId   String
-  inviter            StudentProfile        @relation("GroupInvitationSender", fields: [inviterStudentId], references: [id], onDelete: Restrict)
-  recipientStudentId String?
-  recipient          StudentProfile?       @relation("GroupInvitationRecipient", fields: [recipientStudentId], references: [id], onDelete: Restrict)
-  type               GroupInvitationType
-  tokenHash          String                @unique
-  status             GroupInvitationStatus @default(PENDING)
-  expiresAt          DateTime
-  respondedAt        DateTime?
-  createdAt          DateTime              @default(now())
-
-  @@index([groupId, status, expiresAt])
-  @@index([recipientStudentId, status, expiresAt])
 }
 
 model RoomInvitation {
@@ -1965,69 +1843,6 @@ model StayFeedback {
 
   @@index([instituteId, phaseId, submittedAt])
   @@index([instituteId, hostelId, submittedAt])
-}
-
-model RoommateGroupPreference {
-  id                String        @id @default(cuid())
-  groupId           String        @unique
-  group             RoommateGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
-  preferredHostelId String?
-  sameRoom          Boolean       @default(true)
-  sameFloor         Boolean       @default(true)
-  allowSplit        Boolean       @default(false)
-  allowedCapacities Int[]         @default([])
-  updatedAt         DateTime      @updatedAt
-}
-
-model GroupBookingProposal {
-  id                 String                  @id @default(cuid())
-  groupId            String
-  group              RoommateGroup           @relation(fields: [groupId], references: [id], onDelete: Restrict)
-  eventId            String
-  event              ImmersionEvent          @relation(fields: [eventId], references: [id], onDelete: Restrict)
-  version            Int
-  createdByStudentId String
-  createdBy          StudentProfile          @relation(fields: [createdByStudentId], references: [id], onDelete: Restrict)
-  status             GroupProposalStatus     @default(AWAITING_CONSENT)
-  startsAt           DateTime
-  endsAt             DateTime
-  createdAt          DateTime                @default(now())
-  updatedAt          DateTime                @updatedAt
-  assignments        ProposedBedAssignment[]
-  consents           GroupBookingConsent[]
-  bookings           StudentBooking[]
-
-  @@unique([groupId, version])
-  @@index([eventId, status, startsAt, endsAt])
-}
-
-model ProposedBedAssignment {
-  id         String               @id @default(cuid())
-  proposalId String
-  proposal   GroupBookingProposal @relation(fields: [proposalId], references: [id], onDelete: Restrict)
-  studentId  String
-  student    StudentProfile       @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  bedId      String
-  bed        Bed                  @relation(fields: [bedId], references: [id], onDelete: Restrict)
-  createdAt  DateTime             @default(now())
-
-  @@unique([proposalId, studentId])
-  @@unique([proposalId, bedId])
-  @@index([bedId])
-}
-
-model GroupBookingConsent {
-  id         String               @id @default(cuid())
-  proposalId String
-  proposal   GroupBookingProposal @relation(fields: [proposalId], references: [id], onDelete: Restrict)
-  studentId  String
-  student    StudentProfile       @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  decision   GroupConsentDecision
-  reason     String?
-  decidedAt  DateTime             @default(now())
-
-  @@unique([proposalId, studentId])
-  @@index([studentId, decidedAt])
 }
 
 model BookingWaitlistEntry {
@@ -2235,7 +2050,81 @@ model CommunicationPreference {
   emailEnabled      Boolean  @default(false)
   smsEnabled        Boolean  @default(false)
   whatsappEnabled   Boolean  @default(false)
+  pushConsentAt     DateTime? @db.Timestamptz(3)
+  pushEnabled       Boolean  @default(false)
   updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+  pushSubscriptions PushSubscription[]
+}
+
+model CommunicationConsentEvent {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel     String   @db.VarChar(16)
+  enabled     Boolean
+  consentedAt DateTime @default(now()) @db.Timestamptz(3)
+  source      String   @default("student-profile") @db.VarChar(32)
+
+  @@index([userId, consentedAt])
+}
+
+model PushSubscription {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  preferenceId String
+  preference   CommunicationPreference @relation(fields: [preferenceId], references: [id], onDelete: Cascade)
+  endpointHash String   @unique
+  endpoint     String   @db.Text
+  p256dh       String   @db.VarChar(256)
+  auth         String   @db.VarChar(128)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+model FeatureFlag {
+  id          String   @id @default(cuid())
+  scopeKey    String   @unique @db.VarChar(220)
+  flagKey     String   @db.VarChar(80)
+  enabled     Boolean  @default(false)
+  role        Role?
+  hostelId    String?
+  hostel      Hostel?  @relation(fields: [hostelId], references: [id], onDelete: Cascade)
+  updatedById String
+  updatedBy   User     @relation("FeatureFlagUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([flagKey, hostelId, role])
+}
+
+model PilotTelemetry {
+  id         String   @id @default(cuid())
+  hostelId   String?
+  hostel     Hostel?  @relation(fields: [hostelId], references: [id], onDelete: SetNull)
+  kind       String   @db.VarChar(40)
+  durationMs Int?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([kind, createdAt])
+  @@index([hostelId, kind, createdAt])
+}
+
+model StudentPrivacyRequest {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation("PrivacyRequestSubject", fields: [userId], references: [id], onDelete: Restrict)
+  status       String   @default("PENDING") @db.VarChar(20)
+  requestedAt  DateTime @default(now()) @db.Timestamptz(3)
+  reviewedById String?
+  reviewedBy   User?    @relation("PrivacyRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime? @db.Timestamptz(3)
+  decisionNote String?  @db.VarChar(500)
+
+  @@index([status, requestedAt])
+  @@index([userId, requestedAt])
 }
 
 model NotificationDelivery {

@@ -27,7 +27,6 @@ function policySettings(raw: Prisma.JsonValue | null) {
   const settings = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
   return { mode: settings.mode === 'BATCH_PRIORITY' || settings.mode === 'PREFERENCE' ? settings.mode : 'FIRST_COME',
     individual: settings.individual !== false, maxActive: typeof settings.maxActive === 'number' ? settings.maxActive : 1,
-    groups: settings.groups === true, maxGroupSize: typeof settings.maxGroupSize === 'number' ? settings.maxGroupSize : 2,
     holdMinutes: typeof settings.holdMinutes === 'number' ? settings.holdMinutes : 5, waitlist: settings.waitlist === true,
     roomCapacities: Array.isArray(settings.roomCapacities) ? settings.roomCapacities.filter((n): n is number => typeof n === 'number') : [],
     hostelIds: Array.isArray(settings.hostelIds) ? settings.hostelIds.filter((n): n is string => typeof n === 'string') : [] }

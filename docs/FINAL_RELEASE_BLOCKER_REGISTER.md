@@ -1,6 +1,6 @@
 # Final release blocker register — Milestone 12C.8
 
-**Baseline date:** 2026-12-11. **Audited source revision:** `f259c5a15e43e825905cb096b03111136446806e` (`f259c5a`). Working tree was already dirty; the audit does not attribute all dirty files to 12C.8. See `MILESTONE_12C_8_AUDIT.md` for the source-status boundary.
+**Baseline date:** 2026-12-11. **Audited source revision:** `f259c5a15e43e825905cb096b03111136446806e` (`f259c5a`). Working tree was already dirty; the audit does not attribute all dirty files to 12C.8. See `archive/MILESTONE_12C_8_AUDIT.md` for the source-status boundary.
 
 Statuses below reflect evidence, not milestone names or verbal completion claims. “Open” includes missing verification; it does not assert a confirmed exploit unless stated.
 

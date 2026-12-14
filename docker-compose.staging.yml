@@ -19,6 +19,8 @@ services:
     command: ["postgres", "-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-60}"]
     volumes:
       - staging_db_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${STAGING_DB_PORT:-55434}:5432"
     networks: [staging_internal]
     mem_limit: ${DB_MEMORY_LIMIT:-1g}
     cpus: ${DB_CPUS:-1.0}
@@ -29,6 +31,24 @@ services:
       retries: 20
       start_period: 10s
     logging: { driver: local, options: { max-size: "10m", max-file: "3" } }
+
+  redis:
+    image: redis:7.4.2-alpine
+    command: ["sh", "-c", "exec redis-server --save '' --appendonly no --requirepass \"$$(cat /run/secrets/redis_password)\" --maxmemory 96mb --maxmemory-policy noeviction"]
+    restart: unless-stopped
+    secrets: [redis_password]
+    expose: ["6379"]
+    networks: [staging_internal]
+    mem_limit: ${REDIS_MEMORY_LIMIT:-128m}
+    cpus: ${REDIS_CPUS:-0.25}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: { driver: local, options: { max-size: "5m", max-file: "3" } }
 
   migrate:
     image: campussync-staging-migrate:${IMAGE_TAG:-12d1-local}
@@ -70,15 +90,17 @@ services:
       OBSERVABILITY_API_ERROR_RATIO_WARN: ${OBSERVABILITY_API_ERROR_RATIO_WARN:-0.05}
       OBSERVABILITY_API_RSS_WARN_MB: ${OBSERVABILITY_API_RSS_WARN_MB:-0}
       OBSERVABILITY_EVENT_LOOP_P95_WARN_MS: ${OBSERVABILITY_EVENT_LOOP_P95_WARN_MS:-0}
+      REALTIME_REDIS_URL_FILE: /run/secrets/realtime_redis_url
     read_only: true
     tmpfs: [/tmp:rw,noexec,nosuid,size=64m]
     volumes:
       - staging_private_files:/app/var/private/support-attachments
-    secrets: [app_database_url, access_token_secret]
+    secrets: [app_database_url, access_token_secret, realtime_redis_url]
     expose: ["3001"]
     networks: [staging_internal]
     depends_on:
       db: { condition: service_healthy }
+      redis: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
       worker: { condition: service_healthy }
     mem_limit: ${API_MEMORY_LIMIT:-768m}
@@ -165,3 +187,5 @@ secrets:
   app_database_url: { file: "${DATABASE_URL_FILE:?Set local secret file path}" }
   migrator_database_url: { file: "${DATABASE_MIGRATOR_URL_FILE:?Set local secret file path}" }
   access_token_secret: { file: "${ACCESS_TOKEN_SECRET_FILE:?Set local secret file path}" }
+  redis_password: { file: "${REDIS_PASSWORD_FILE:?Set local secret file path}" }
+  realtime_redis_url: { file: "${REALTIME_REDIS_URL_FILE:?Set local secret file path}" }

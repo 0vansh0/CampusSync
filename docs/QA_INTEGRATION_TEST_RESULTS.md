@@ -44,7 +44,7 @@ The 12C.1 lifecycle creates a new disposable PostgreSQL database, non-superuser 
 
 During the first smoke attempt, the browser found `seed-immersions.ts` replacing the synthetic account name with a developer's real name. That override was removed. A concurrent quality run also caused the synthetic inventory-release transaction to exceed the default 30-second seed timeout; only the phase seed call now uses a 120-second limit. A subsequent fresh isolated browser run passed.
 
-The persistent manual `campussync_qa` database was independently checked before/after; it remained at 1,008 students, 14 hostels, 2,167 rooms, 6,753 beds, 58 bookings, 27 invitations, 27 passes, 0 admissions and 0 custody rows. See `QA_BASELINE_CENSUS.md` and `MILESTONE_12C_1_AUDIT.md`.
+The persistent manual `campussync_qa` database was independently checked before/after; it remained at 1,008 students, 14 hostels, 2,167 rooms, 6,753 beds, 58 bookings, 27 invitations, 27 passes, 0 admissions and 0 custody rows. See `QA_BASELINE_CENSUS.md` and `archive/MILESTONE_12C_1_AUDIT.md`.
 
 ## Milestone 11I.9 follow-up execution (2026-12-09)
 

@@ -10,6 +10,9 @@ import { authorized, getData, logout, useSession } from '@/services/api'
 import { useTranslation } from 'react-i18next'
 import { formatLocalizedDate, formatLocalizedNumber } from '@/i18n/format'
 import { useRealtimeStatus } from '@/services/realtime'
+import { StudentPrivacyControls, subscribeToBrowserPush, unsubscribeFromBrowserPush } from '@/features/student-privacy-controls'
+import { AdminGlobalSearch } from '@/features/admin-search'
+import { RealtimeConnectionBadge } from '@/services/realtime'
 
 const number = { format: formatLocalizedNumber }
 const date = { format: (value: Date) => formatLocalizedDate(value, {}, 'Asia/Kolkata') }
@@ -19,10 +22,9 @@ type StudentDashboardData = {
   businessNow: string
   student: { name: string; email: string; registrationNo: string; verification: string; academicStatus: string; specializationCode: string | null; semester: { name: string; ordinal: number } | null; batch: { name: string; programme: { name: string; code: string } } } | null
   phaseAssignment: { status: string; message: string; missingFields: string[]; conflictCount: number }
-  phase: null | { id: string; eventId: string; name: string; number: number; status: string; accommodationStart: string; accommodationEnd: string; checkInOpen: string | null; checkoutDeadline: string | null; groupClose: string | null; turnoverBufferMinutes: number; event: { id: string; name: string; timezone: string; status: string } }
-  timeline: Array<{ id: string; eventId: string; name: string; number: number; status: string; accommodationStart: string; accommodationEnd: string; checkInOpen: string | null; checkoutDeadline: string | null; groupClose: string | null; turnoverBufferMinutes: number }>
+  phase: null | { id: string; eventId: string; name: string; number: number; status: string; accommodationStart: string; accommodationEnd: string; checkInOpen: string | null; checkoutDeadline: string | null; turnoverBufferMinutes: number; event: { id: string; name: string; timezone: string; status: string } }
+  timeline: Array<{ id: string; eventId: string; name: string; number: number; status: string; accommodationStart: string; accommodationEnd: string; checkInOpen: string | null; checkoutDeadline: string | null; turnoverBufferMinutes: number }>
   releasedBeds: number
-  group: null | { status: string; size: number; targetSize: number; consented: number; ready: boolean }
   booking: { confirmed: number; passes: number; bookedArrival: boolean }
   allotmentProgress: number
   readiness: { score: number; stepsComplete: number; totalSteps: number }
@@ -169,13 +171,19 @@ function AdminDashboard() {
   ]
 
   return <div className="space-y-5">
-    <div className="flex flex-wrap items-end justify-between gap-4">
-      <div><p className="text-sm font-medium text-slate-500">Campus overview</p><h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{data.event.name}</h1><p className="mt-1 text-sm text-slate-600">Phase operations, physical capacity and student reservations.</p></div>
-      <div className="flex flex-col items-stretch gap-2 sm:items-end">
-      <label className="space-y-1 text-xs font-medium text-slate-500">Immersion<select aria-label="Select immersion" value={eventId || data.event.id} onChange={event => { setEventId(event.target.value); setPhaseId('') }} className="block min-h-10 w-full min-w-56 rounded-xl border border-slate-200/80 bg-white px-3 text-sm text-slate-800 focus:border-slate-900 sm:w-auto">{data.immersions.map(item => <option key={item.id} value={item.id}>{item.name} · {item.status.toLowerCase().replaceAll('_', ' ')}</option>)}</select></label>
-      <div role="group" aria-label="Filter dashboard by phase" className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-white/80 bg-white/75 p-1.5 shadow-sm backdrop-blur-md">
-        {[{ id: '', label: 'All phases' }, ...data.phases.map(phase => ({ id: phase.id, label: `Phase ${phase.number} (${phaseLabel(phase)})` }))].map(option => <button key={option.id || 'all'} type="button" aria-pressed={phaseId === option.id} onClick={() => setPhaseId(option.id)} className={`min-h-9 shrink-0 rounded-full px-3 text-xs font-semibold transition-colors sm:px-4 sm:text-sm ${phaseId === option.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{option.label}</button>)}
+    <div className="space-y-3 border-b border-slate-200/70 pb-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div><p className="text-sm font-medium text-slate-500">Campus overview</p><h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{data.event.name}</h1><p className="mt-1 text-sm text-slate-600">Phase operations, physical capacity and student reservations.</p></div>
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+          <AdminGlobalSearch />
+          <RealtimeConnectionBadge />
+        </div>
       </div>
+      <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-end">
+        <label className="space-y-1 text-xs font-medium text-slate-500">Immersion<select aria-label="Select immersion" value={eventId || data.event.id} onChange={event => { setEventId(event.target.value); setPhaseId('') }} className="block min-h-10 w-full min-w-56 rounded-xl border border-slate-200/80 bg-white px-3 text-sm text-slate-800 focus:border-slate-900 sm:w-auto">{data.immersions.map(item => <option key={item.id} value={item.id}>{item.name} · {item.status.toLowerCase().replaceAll('_', ' ')}</option>)}</select></label>
+        <div role="group" aria-label="Filter dashboard by phase" className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-white/80 bg-white/75 p-1.5 shadow-sm backdrop-blur-md">
+          {[{ id: '', label: 'All phases' }, ...data.phases.map(phase => ({ id: phase.id, label: `Phase ${phase.number} (${phaseLabel(phase)})` }))].map(option => <button key={option.id || 'all'} type="button" aria-pressed={phaseId === option.id} onClick={() => setPhaseId(option.id)} className={`min-h-9 shrink-0 rounded-full px-3 text-xs font-semibold transition-colors sm:px-4 sm:text-sm ${phaseId === option.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{option.label}</button>)}
+        </div>
       </div>
     </div>
 
@@ -419,11 +427,12 @@ export function ProfilePage() {
       </Card>
     </>}
     <CommunicationPreferences />
+    {profile.role === 'STUDENT' && <StudentPrivacyControls />}
   </div>}</Resource>
 }
 
 type CommunicationChannelState = { enabled: boolean; verified: boolean; consented: boolean; available: boolean }
-type CommunicationPreferencesData = { channels: { email: CommunicationChannelState; sms: CommunicationChannelState; whatsapp: CommunicationChannelState } }
+type CommunicationPreferencesData = { channels: { email: CommunicationChannelState; sms: CommunicationChannelState; whatsapp: CommunicationChannelState; push: CommunicationChannelState & { configured?: boolean } } }
 
 function CommunicationPreferences() {
   const { t } = useTranslation()
@@ -431,7 +440,13 @@ function CommunicationPreferences() {
   const queryClient = useQueryClient()
   const query = useResource<CommunicationPreferencesData>('/communication/preferences')
   const save = useMutation({
-    mutationFn: ({ channel, enabled }: { channel: 'email'|'sms'|'whatsapp'; enabled: boolean }) => authorized('/communication/preferences', { method: 'PATCH', body: JSON.stringify({ [channel]: enabled }) }),
+    mutationFn: async ({ channel, enabled }: { channel: 'email'|'sms'|'whatsapp'|'push'; enabled: boolean }) => {
+      if (channel === 'push') {
+        if (enabled) { await subscribeToBrowserPush(); return }
+        await unsubscribeFromBrowserPush(); return
+      }
+      return authorized('/communication/preferences', { method: 'PATCH', body: JSON.stringify({ [channel]: enabled }) })
+    },
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: [userId, '/communication/preferences'] }) },
   })
   return <section aria-labelledby="communication-preferences-title" className="rounded-3xl border border-white bg-white/95 p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6">
@@ -439,16 +454,16 @@ function CommunicationPreferences() {
     <p className="mt-1 text-sm text-slate-600">{t('notificationPreferences.description')}</p>
     {query.isPending && <p role="status" className="mt-4 text-sm text-slate-500">{t('notificationPreferences.loading')}</p>}
     {query.isError && <ErrorState message={query.error.message} retry={() => void query.refetch()} />}
-    {query.data && <div className="mt-4 divide-y divide-slate-100">{(['email','sms','whatsapp'] as const).map(channel => {
+    {query.data && <div className="mt-4 divide-y divide-slate-100">{(['email','sms','whatsapp','push'] as const).map(channel => {
       const state = query.data!.channels[channel]
       const label = t(`notificationPreferences.channels.${channel}`)
-      const unavailableReason = !state.verified ? t('notificationPreferences.verifyFirst') : !state.available ? t('notificationPreferences.providerUnavailable') : state.consented ? t('notificationPreferences.verifiedConsented') : t('notificationPreferences.consentRequired')
+      const unavailableReason = channel !== 'push' && !state.verified ? t('notificationPreferences.verifyFirst') : !state.available ? t('notificationPreferences.providerUnavailable') : state.consented ? t('notificationPreferences.verifiedConsented') : t('notificationPreferences.consentRequired')
       return <div key={channel} className="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
         <div><p className="text-sm font-semibold">{label}</p><p className="mt-1 text-xs text-slate-500">{unavailableReason}</p></div>
-        <button type="button" role="switch" aria-checked={state.enabled} aria-label={t('notificationPreferences.channelSwitch',{channel:label})} disabled={save.isPending || (!state.verified && !state.enabled)} onClick={() => save.mutate({ channel, enabled: !state.enabled })} className={'relative inline-flex min-h-11 min-w-16 items-center rounded-full p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 disabled:cursor-not-allowed disabled:opacity-50 '+(state.enabled ? 'bg-blue-800' : 'bg-slate-300')}><span className={'size-8 rounded-full bg-white shadow transition-transform '+(state.enabled ? 'translate-x-6' : 'translate-x-0')} /></button>
+        <button type="button" role="switch" aria-checked={state.enabled} aria-label={t('notificationPreferences.channelSwitch',{channel:label})} disabled={save.isPending || (!state.verified && !state.enabled && channel !== 'push') || (channel === 'push' && !state.available && !state.enabled)} onClick={() => save.mutate({ channel, enabled: !state.enabled })} className={'relative inline-flex min-h-11 min-w-16 items-center rounded-full p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 disabled:cursor-not-allowed disabled:opacity-50 '+(state.enabled ? 'bg-blue-800' : 'bg-slate-300')}><span className={'size-8 rounded-full bg-white shadow transition-transform '+(state.enabled ? 'translate-x-6' : 'translate-x-0')} /></button>
       </div>
     })}</div>}
-    <div className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600"><p><strong className="text-slate-800">{t('notificationPreferences.inApp')}:</strong> {t('notificationPreferences.inAppAvailable')}</p><p className="mt-1"><strong className="text-slate-800">{t('notificationPreferences.push')}:</strong> {t('notificationPreferences.pushUnavailable')}</p><p className="mt-1">{t('notificationPreferences.limits')}</p></div>
+    <div className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600"><p><strong className="text-slate-800">{t('notificationPreferences.inApp')}:</strong> {t('notificationPreferences.inAppAvailable')}</p><p className="mt-1">{t('notificationPreferences.limits')}</p></div>
     {save.isPending && <p role="status" className="mt-3 text-sm text-slate-600">{t('notificationPreferences.saving')}</p>}
     {save.isError && <p role="alert" className="mt-3 text-sm text-rose-700">{save.error.message}</p>}
     {save.isSuccess && <p role="status" className="mt-3 text-sm text-emerald-800">{t('notificationPreferences.saved')}</p>}
@@ -460,16 +475,16 @@ type StudentPhaseRecord = {
   registration: { attendance: string; accommodation: boolean } | null
   phase: { id: string; name: string; number: number; status: string; accommodationStart: string; accommodationEnd: string; event: { name: string } }
 }
-type StudentPreferences = { phone: string; guardianName: string; guardianPhone: string; dietary: string; arrival: string; shareCode: boolean; reminders: boolean }
+type StudentPreferences = { phone: string; guardianName: string; guardianPhone: string; dietary: string; arrival: string; reminders: boolean }
 const studentPreferencePrefix = 'campussync_student_prefs_v2:'
-const defaultStudentPreferences: StudentPreferences = { phone: '', guardianName: '', guardianPhone: '', dietary: 'No preference', arrival: 'Standard phase window', shareCode: true, reminders: true }
+const defaultStudentPreferences: StudentPreferences = { phone: '', guardianName: '', guardianPhone: '', dietary: 'No preference', arrival: 'Standard phase window', reminders: true }
 function readStudentPreferences(userId: string | undefined): StudentPreferences {
   if (typeof window === 'undefined') return defaultStudentPreferences
   try { localStorage.removeItem('campussync_student_prefs_v1') } catch { /* Best-effort removal of unowned legacy data. */ }
   if (!userId) return defaultStudentPreferences
   try {
-    const stored = JSON.parse(localStorage.getItem(studentPreferencePrefix + userId) || '{}') as Partial<Pick<StudentPreferences, 'shareCode'|'reminders'>>
-    return { ...defaultStudentPreferences, shareCode: typeof stored.shareCode === 'boolean' ? stored.shareCode : true, reminders: typeof stored.reminders === 'boolean' ? stored.reminders : true }
+    const stored = JSON.parse(localStorage.getItem(studentPreferencePrefix + userId) || '{}') as Partial<Pick<StudentPreferences, 'reminders'>>
+    return { ...defaultStudentPreferences, reminders: typeof stored.reminders === 'boolean' ? stored.reminders : true }
   } catch { return defaultStudentPreferences }
 }
 
@@ -499,14 +514,14 @@ function StudentProfile({ profile }: { profile: Profile }) {
   const enter = (delay: number) => ({ initial: reduceMotion ? false as const : { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { duration: reduceMotion ? 0 : .28, delay: reduceMotion ? 0 : delay } })
   useEffect(() => {
     if (!accountId) return
-    try { localStorage.setItem(studentPreferencePrefix + accountId, JSON.stringify({ shareCode: preferences.shareCode, reminders: preferences.reminders })) } catch { /* Preferences remain usable for this session when storage is unavailable. */ }
-  }, [accountId, preferences.shareCode, preferences.reminders])
+    try { localStorage.setItem(studentPreferencePrefix + accountId, JSON.stringify({ reminders: preferences.reminders })) } catch { /* Preferences remain usable for this session when storage is unavailable. */ }
+  }, [accountId, preferences.reminders])
   async function copyStudentId() {
     if (!student?.registrationNo) return
     try { await navigator.clipboard.writeText(student.registrationNo); setCopied(true); window.setTimeout(() => setCopied(false), 1800) } catch { /* Clipboard may be unavailable in this browser context. */ }
   }
   function updatePreference<K extends keyof StudentPreferences>(key: K, value: StudentPreferences[K]) { setPreferences(current => ({ ...current, [key]: value })) }
-  const toggle = (key: 'shareCode' | 'reminders', label: string) => <button type="button" role="switch" aria-checked={preferences[key]} aria-label={label} onClick={() => updatePreference(key, !preferences[key])} className={'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 '+(preferences[key] ? 'bg-indigo-600' : 'bg-slate-200')}><span className={'pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform duration-200 '+(preferences[key] ? 'translate-x-5' : 'translate-x-0')}/></button>
+  const toggle = (key: 'reminders', label: string) => <button type="button" role="switch" aria-checked={preferences[key]} aria-label={label} onClick={() => updatePreference(key, !preferences[key])} className={'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40 '+(preferences[key] ? 'bg-indigo-600' : 'bg-slate-200')}><span className={'pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform duration-200 '+(preferences[key] ? 'translate-x-5' : 'translate-x-0')}/></button>
   return <div className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">My profile</h1><p className="mt-2 text-sm leading-6 text-slate-600">Review your verified academic identity, immersion phase eligibility, and campus preferences.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => setEditing(value => !value)} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"><Pencil size={15}/>{editing ? 'Done editing' : 'Edit contact & preferences'}</button><Link to="/student/stay/pass" className="inline-flex min-h-10 items-center gap-2 rounded-full bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800"><QrCode size={15}/>Open digital pass ↗</Link></div></div>
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -523,7 +538,7 @@ function StudentProfile({ profile }: { profile: Profile }) {
         <motion.section {...enter(.12)} className="rounded-3xl border border-white/80 bg-white/75 p-5 backdrop-blur-md"><h2 className="font-semibold">Emergency contact & stay preferences</h2><p className="mt-1 text-sm text-slate-500">Contact details entered here stay in this page session and are not stored or submitted.</p><div className="mt-4 space-y-3">
           <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-slate-50/75 px-4 py-3.5"><div className="flex min-w-0 flex-1 items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-indigo-50 text-indigo-600"><Phone size={16}/></span><div className="min-w-0 flex-1"><p className="text-sm font-medium">Emergency guardian contact</p>{editing ? <div className="mt-2 grid gap-2 sm:grid-cols-2"><input aria-label="Guardian name" value={preferences.guardianName} onChange={event => updatePreference('guardianName', event.target.value)} placeholder="Parent / Guardian" className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/><input aria-label="Guardian phone" value={preferences.guardianPhone} onChange={event => updatePreference('guardianPhone', event.target.value)} placeholder="+91 00000 00000" className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/></div> : <p className="mt-1 break-words text-sm text-slate-600">{preferences.guardianName} · {preferences.guardianPhone}</p>}</div></div></div>
           <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-slate-50/75 px-4 py-3.5"><div className="flex min-w-0 flex-1 items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-indigo-50 text-indigo-600"><UserRound size={16}/></span><div className="min-w-0 flex-1"><p className="text-sm font-medium">Your contact & stay preferences</p>{editing ? <div className="mt-2 grid gap-2 sm:grid-cols-3"><input aria-label="Phone number" value={preferences.phone} onChange={event => updatePreference('phone', event.target.value)} placeholder="Your phone number" className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/><select aria-label="Dietary preference" value={preferences.dietary} onChange={event => updatePreference('dietary', event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"><option>No preference</option><option>Vegetarian</option><option>Non-vegetarian</option><option>Other</option></select><input aria-label="Arrival preference" value={preferences.arrival} onChange={event => updatePreference('arrival', event.target.value)} placeholder="Arrival preference" className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"/></div> : <p className="mt-1 break-words text-sm text-slate-600">{preferences.phone || 'Phone not added'} · {preferences.dietary} · {preferences.arrival}</p>}</div></div></div>
-          {([['shareCode','Share profile code with roommate group',UsersRound],['reminders','SMS / Portal check-in reminders',BellRing]] as const).map(([key,label,Icon])=><div key={key} className="flex items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-slate-50/75 px-4 py-3.5"><div className="flex min-w-0 flex-1 items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-indigo-50 text-indigo-600"><Icon size={16}/></span><p className="text-sm font-medium">{label}</p></div>{toggle(key,label)}</div>)}
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-100 bg-slate-50/75 px-4 py-3.5"><div className="flex min-w-0 flex-1 items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-indigo-50 text-indigo-600"><BellRing size={16}/></span><p className="text-sm font-medium">SMS / Portal check-in reminders</p></div>{toggle('reminders','SMS / Portal check-in reminders')}</div>
         </div></motion.section>
       </div>
       <aside className="flex flex-col gap-5 lg:col-span-4">

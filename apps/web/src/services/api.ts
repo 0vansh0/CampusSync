@@ -66,6 +66,7 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string, 
     if (init.signal?.aborted) throw error
     throw new RequestError(503, 'API_UNAVAILABLE', 'CampusSync could not reach its service. Check your connection and try again.')
   }
+  if (response.status >= 500 && path !== '/pilot/telemetry') reportPilotClientError(token)
   if (response.status === 204) return undefined as T
   if (response.ok && download) return await response.blob() as T
   const data = await response.json().catch(() => null)
@@ -73,6 +74,14 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string, 
     throw new RequestError(response.status, data?.error?.code ?? 'SERVICE_UNAVAILABLE', data?.error?.message ?? 'CampusSync could not reach the service.')
   }
   return data as T
+}
+
+let lastPilotErrorAt = 0
+export function reportPilotClientError(token = useSession.getState().session?.accessToken) {
+  const now = Date.now()
+  if (!token || now - lastPilotErrorAt < 1_000) return
+  lastPilotErrorAt = now
+  void fetch('/api/pilot/telemetry', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Campus-Request': '1', Authorization: `Bearer ${token}` }, body: JSON.stringify({ kind: 'client_error' }) }).catch(() => undefined)
 }
 
 async function withAuthLock<T>(operation: () => Promise<T>): Promise<T> {

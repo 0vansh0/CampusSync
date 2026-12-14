@@ -23,4 +23,4 @@ Mixed-run endpoint percentiles have sample sizes of 1–5 and are not acceptance
 
 `LOAD-01`: **OPEN**. `AUTHZ-01`, `DEP-01`, `RTA-01`, `OPS-01`, `OPS-02`, `TX-01`, `OFF-01`, `A11Y-01`, `PUSH-01`, and `PERF-01`: no closure claimed by this milestone.
 
-See [load test report](LOAD_TEST_REPORT.md), [failure recovery report](FAILURE_RECOVERY_TEST_REPORT.md), and [final reconciliation](FINAL_LOAD_TEST_RECONCILIATION.md).
+See [load test report](../LOAD_TEST_REPORT.md), [failure recovery report](../FAILURE_RECOVERY_TEST_REPORT.md), and [final reconciliation](../FINAL_LOAD_TEST_RECONCILIATION.md).

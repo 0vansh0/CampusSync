@@ -20,7 +20,7 @@
 
 ## Not simulated
 
-There was no complete authenticated student booking journey, four-context synchronization test, arrival admission, key custody, checkout, maintenance task lifecycle, inspection/turnover, late-departure case, phase-two admission, post-stay feedback, or reconciled admin report. No virtual clock was advanced. Current wall clock was 2026-12-09 (Asia/Kolkata). See `MILESTONE_12B_E2E_REPORT.md` and `SIMULATION_DEFECT_REGISTER.md`.
+There was no complete authenticated student booking journey, four-context synchronization test, arrival admission, key custody, checkout, maintenance task lifecycle, inspection/turnover, late-departure case, phase-two admission, post-stay feedback, or reconciled admin report. No virtual clock was advanced. Current wall clock was 2026-12-09 (Asia/Kolkata). See `archive/MILESTONE_12B_E2E_REPORT.md` and `SIMULATION_DEFECT_REGISTER.md`.
 
 ## Decision
 

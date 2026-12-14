@@ -57,8 +57,8 @@ export function Workspace() {
     <main id="main" tabIndex={-1} className={`relative mx-auto max-w-7xl space-y-6 px-4 ${user.role === 'STUDENT' ? 'pb-28 sm:pb-8' : 'pb-7 sm:pb-8'} pt-20 sm:px-6 sm:pt-24`}>
       {user.role==='STUDENT'&&<div className="text-sm font-medium text-slate-500">{t('portal.student')} <span className="mx-1">/</span><span className="text-slate-800">{page}</span></div>}
       {error&&<ErrorState message={error}/>}
-      {user.role === 'ADMIN' && <AdminGlobalSearch />}
-      {(user.role === 'ADMIN' || user.role === 'STAFF') && <div className="flex justify-end"><RealtimeConnectionBadge /></div>}
+      {user.role === 'ADMIN' && location.pathname !== '/admin' && <AdminGlobalSearch />}
+      {user.role === 'ADMIN' && location.pathname !== '/admin' && <div className="flex justify-end"><RealtimeConnectionBadge /></div>}
       <Outlet />
     </main>
     {user.role === 'STUDENT' && <nav aria-label={t('portal.student')} className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(15,23,42,.08)] backdrop-blur sm:hidden">

@@ -24,6 +24,7 @@ const config = z.object({
   OBSERVABILITY_API_ERROR_RATIO_WARN: z.coerce.number().min(0.01).max(1).default(0.05),
   OBSERVABILITY_API_RSS_WARN_MB: z.coerce.number().int().min(0).max(1_048_576).default(0),
   OBSERVABILITY_EVENT_LOOP_P95_WARN_MS: z.coerce.number().min(0).max(60_000).default(0),
+  PILOT_TELEMETRY_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(90),
   REALTIME_REDIS_URL: z.string().url().optional(),
 }).superRefine((value, context) => {
   if (value.NODE_ENV === 'production' && !value.APP_ORIGIN.startsWith('https://')) {
@@ -46,10 +47,11 @@ const workerConfig = z.object({
   BACKGROUND_PROCESSING_MODE: z.enum(['embedded', 'external']).default('embedded'),
   WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(3002),
   LOG_LEVEL: z.enum(['info', 'warn', 'error']).default('info'),
+  PILOT_TELEMETRY_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(90),
 })
 export type WorkerConfig = z.infer<typeof workerConfig>
 
-function loadFileBackedSecret(name: 'DATABASE_URL' | 'ACCESS_TOKEN_SECRET') {
+function loadFileBackedSecret(name: 'DATABASE_URL' | 'ACCESS_TOKEN_SECRET' | 'REALTIME_REDIS_URL') {
   const file = process.env[`${name}_FILE`]
   const direct = process.env[name]
   if (file && direct) throw new Error(`Invalid configuration: choose ${name} or ${name}_FILE, not both`)
@@ -66,6 +68,7 @@ function loadFileBackedSecret(name: 'DATABASE_URL' | 'ACCESS_TOKEN_SECRET') {
 export function readConfig() {
   loadFileBackedSecret('DATABASE_URL')
   loadFileBackedSecret('ACCESS_TOKEN_SECRET')
+  loadFileBackedSecret('REALTIME_REDIS_URL')
   const result = config.safeParse(process.env)
   if (!result.success) {
     throw new Error('Invalid configuration: ' + result.error.issues.map(issue => issue.path.join('.')).join(', '))

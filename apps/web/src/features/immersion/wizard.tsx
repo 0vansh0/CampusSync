@@ -16,11 +16,11 @@ const scheduleFields = [
 ] as const
 
 export interface Policy {
-  mode: string; individual: boolean; groups: boolean; maxGroupSize: number; maxActive: number; roomCapacities: number[];
+  mode: string; individual: boolean; maxActive: number; roomCapacities: number[];
   hostelIds: string[]; holdMinutes: number; waitlist: boolean; waitlistOfferMinutes: number; swapInvitationMinutes: number; cancellation: string; roomChanges: string; priority: string; specialRules: string;
   roommateInvitationsEnabled: boolean; invitationExpirationMinutes: number; maxPendingInvitations: number; crossProgrammeRoommates: boolean; crossBatchRoommates: boolean; temporaryRoommatePriorityEnabled: boolean; priorityClaimMinutes: number;
 }
-const defaultPolicy: Policy = { mode: 'FIRST_COME', individual: true, groups: false, maxGroupSize: 6, maxActive: 1, roomCapacities: [], hostelIds: [],
+const defaultPolicy: Policy = { mode: 'FIRST_COME', individual: true, maxActive: 1, roomCapacities: [], hostelIds: [],
   holdMinutes: 10, waitlist: false, waitlistOfferMinutes: 30, swapInvitationMinutes: 1440, cancellation: '', roomChanges: '', priority: '', specialRules: '', roommateInvitationsEnabled: true, invitationExpirationMinutes: 60, maxPendingInvitations: 5, crossProgrammeRoommates: false, crossBatchRoommates: true, temporaryRoommatePriorityEnabled: false, priorityClaimMinutes: 10 }
 type Scope = { kind: string; id: string; category?: string; pool?: string; exclude?: boolean }
 type Reserve = { pool: string; category: string; amount: { count?: number; percent?: number } }
@@ -44,7 +44,6 @@ export function PolicyFields({ value, onChange }: { value: Policy; onChange: (ne
     <Field label="Booking hold minutes"><Input type="number" min={1} max={120} value={value.holdMinutes} onChange={event => set('holdMinutes', Number(event.target.value))} /></Field>
     <Field label="Waitlist offer validity (minutes)" hint="Demonstration default is 30 minutes. Configure the applicable institutional policy."><Input type="number" min={5} max={1440} value={value.waitlistOfferMinutes ?? 30} onChange={event => set('waitlistOfferMinutes', Number(event.target.value))} /></Field>
     <Field label="Room swap invitation expiry (minutes)"><Input type="number" min={5} max={10080} value={value.swapInvitationMinutes ?? 1440} onChange={event => set('swapInvitationMinutes', Number(event.target.value))} /></Field>
-    <Field label="Maximum group size"><Input type="number" min={1} max={32} value={value.maxGroupSize} onChange={event => set('maxGroupSize', Number(event.target.value))} /></Field>
     <Field label="Maximum active allocations per student"><Input type="number" min={1} max={5} value={value.maxActive} onChange={event => set('maxActive', Number(event.target.value))} /></Field>
     <Field label="Allowed room capacities" hint="Comma-separated. Leave blank for any capacity."><Input defaultValue={value.roomCapacities.join(',')} onBlur={event => set('roomCapacities', event.target.value.split(',').map(item => item.trim()).filter(Boolean).map(Number))} /></Field>
     <Field label="Allowed hostels" hint="Optional. Add individual hostels to restrict this policy.">

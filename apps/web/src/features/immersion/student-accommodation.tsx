@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Check, ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { authorized } from '@/services/api'
 import { Nothing, time, useM3, useSave, type Registration } from './common'
 
 function accommodationErrorKey(message: string): 'accommodation.categoryMissing' | 'accommodation.incompatibleHostel' | 'accommodation.unclassifiedHostel' | null {
@@ -28,11 +29,12 @@ type PhaseAvailability = {
   selectedHostelId: string | null; selectedFloorId: string | null; page: number; limit: number; total: number; items: PhaseBed[]
 }
 type PhaseHold = { status: string; bookingId: string; bedId: string; holdExpiresAt: string }
-type HeldBedSummary = Pick<PhaseBed, 'bedId' | 'bedLabel' | 'roomNumber' | 'floorLabel' | 'blockName' | 'hostelName'>
+type HeldBedSummary = Pick<PhaseBed, 'bedId' | 'bedLabel' | 'roomNumber' | 'floorLabel' | 'blockName' | 'hostelId' | 'hostelName'>
 type PhaseBookingConfirmation = { status: string; bookingId: string; reference: string | null }
 
 export function StudentPhaseBookingWindow({ phaseId, fullScreen = false, eventName, routeHostelId, routeRoomId }: { phaseId: string; fullScreen?: boolean; eventName?: string; routeHostelId?: string; routeRoomId?: string }) {
   const { t } = useTranslation()
+  const bookingPageStartedAt = useRef(Date.now())
   const [searchParams] = useSearchParams()
   const invitedRoomId = searchParams.get('roomId') ?? ''
   const [hostelId, setHostelId] = useState(routeHostelId ?? '')
@@ -79,6 +81,7 @@ export function StudentPhaseBookingWindow({ phaseId, fullScreen = false, eventNa
         bedId: holdRecord.bedId, bedLabel: holdRecord.bed.label,
         roomNumber: holdRecord.bed.room.number, floorLabel: holdRecord.bed.room.floor.label,
         blockName: holdRecord.bed.room.floor.block?.name ?? null, hostelName: holdRecord.bed.room.floor.hostel.name,
+        hostelId: holdRecord.bed.room.floor.hostel.id,
       },
     })
     setClockNow(Date.now())
@@ -155,6 +158,7 @@ export function StudentPhaseBookingWindow({ phaseId, fullScreen = false, eventNa
     setActionError('')
     try {
       const saved = await confirm.mutateAsync({ path: '/student/phases/' + phaseId + '/bookings/confirm', method: 'POST', data: { bookingId: activeHold.bookingId, acknowledged: true } })
+      void authorized('/pilot/telemetry', { method: 'POST', body: JSON.stringify({ kind: 'booking_confirmation_ms', durationMs: Date.now() - bookingPageStartedAt.current, hostelId: activeHold.bed.hostelId }) }).catch(() => undefined)
       setConfirmed(saved); setActiveHold(null); setAcknowledged(false)
       void availability.refetch()
     } catch (error) {

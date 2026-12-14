@@ -57,11 +57,11 @@ Statuses use the requested vocabulary. “Verified” means evidence was obtaine
 - `/` selects from endpoint data, matches rules against selected academic programme/specialization/semester, formats in the event timezone, calculates turnover from adjacent phases, and derives calendar links from the selected phase.
 - Admin event navigation now opens the event list; the admin immersion overview chooses a returned multi-phase event and constructs links using its database ID.
 - December 2026 remains in the synthetic seed configuration, not as a shared frontend route dependency. Student and staff phase/assignment authorization continues to be enforced by the backend; those full workflows were not regression-tested here.
-- Endpoint contract: [public-schedule-api.md](public-schedule-api.md).
+- Endpoint contract: [public-schedule-api.md](../public-schedule-api.md).
 
 ## Asset permission register
 
-See [asset-permission-register.md](asset-permission-register.md). Original image files are present in both `apps/web/public/images/landing/` and `docs/asset-review/withheld-institutional-assets/`. The source document says reuse permission is “not confirmed”; obtain written permission before public redistribution. The IIT Patna mark remains withheld. The favicon uses the self-contained CampusSync `campussync-mark.svg`, not a raster institutional logo.
+See [asset-permission-register.md](../asset-permission-register.md). Original image files are present in both `apps/web/public/images/landing/` and `docs/asset-review/withheld-institutional-assets/`. The source document says reuse permission is “not confirmed”; obtain written permission before public redistribution. The IIT Patna mark remains withheld. The favicon uses the self-contained CampusSync `campussync-mark.svg`, not a raster institutional logo.
 
 ## Repository cleanup and modified files
 

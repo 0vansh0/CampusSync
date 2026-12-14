@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { Router } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { Prisma } from '@prisma/client'
@@ -9,6 +10,7 @@ import { ApiError } from '../middleware/errors.js'
 import { evaluatePhase, missingAcademicFields, phaseRulesSchema, type AcademicSnapshot } from './immersion/phase-engine.js'
 import { businessNow } from './immersion/business-clock.js'
 import { workerHealthSnapshot } from './worker-health.js'
+import { configuredCommunicationProviders, providerAvailable } from './communication/providers.js'
 
 const emptyAdminMetrics = () => ({ eligibleStudents: 0, releasedBeds: 0, reservedBeds: 0, confirmedBookings: 0, waitlisted: 0,
   eligibilityConflicts: 0, physicalBeds: 0, hostelCount: 0, combinedStayCapacity: 0, utilization: 0, expectedArrivals: 0, checkedIn: 0 })
@@ -75,17 +77,19 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
   router.get('/communication/preferences', auth.authenticate, async (_request, response) => {
     const user: Identity = response.locals.user
     const preference = await db.communicationPreference.findUnique({ where: { userId: user.id } })
+    const providers = configuredCommunicationProviders()
     response.json({
       channels: {
-        email: { enabled: preference?.emailEnabled ?? false, verified: !!preference?.emailVerifiedAt, consented: !!preference?.emailConsentAt, available: false },
-        sms: { enabled: preference?.smsEnabled ?? false, verified: !!preference?.phoneVerifiedAt, consented: !!preference?.smsConsentAt, available: false },
-        whatsapp: { enabled: preference?.whatsappEnabled ?? false, verified: !!preference?.phoneVerifiedAt, consented: !!preference?.whatsappConsentAt, available: false },
+        email: { enabled: preference?.emailEnabled ?? false, verified: !!preference?.emailVerifiedAt, consented: !!preference?.emailConsentAt, available: providerAvailable('EMAIL', providers) },
+        sms: { enabled: preference?.smsEnabled ?? false, verified: !!preference?.phoneVerifiedAt, consented: !!preference?.smsConsentAt, available: providerAvailable('SMS', providers) },
+        whatsapp: { enabled: preference?.whatsappEnabled ?? false, verified: !!preference?.phoneVerifiedAt, consented: !!preference?.whatsappConsentAt, available: providerAvailable('WHATSAPP', providers) },
+        push: { enabled: preference?.pushEnabled ?? false, consented: !!preference?.pushConsentAt, available: providerAvailable('PUSH', providers), configured: !!process.env.VAPID_PUBLIC_KEY && !!process.env.VAPID_PRIVATE_KEY },
       },
     })
   })
 
   router.patch('/communication/preferences', auth.authenticate, async (request, response) => {
-    const input = z.object({ email: z.boolean().optional(), sms: z.boolean().optional(), whatsapp: z.boolean().optional() }).strict().safeParse(request.body)
+    const input = z.object({ email: z.boolean().optional(), sms: z.boolean().optional(), whatsapp: z.boolean().optional(), push: z.boolean().optional() }).strict().safeParse(request.body)
     if (!input.success || !Object.keys(input.data ?? {}).length) throw new ApiError(400, 'INVALID_COMMUNICATION_PREFERENCES', 'Choose at least one valid communication preference.')
     const user: Identity = response.locals.user
     const updated = await db.$transaction(async tx => {
@@ -105,25 +109,82 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
           ...next,
           ...(input.data.email !== undefined ? { emailConsentAt: next.emailEnabled ? new Date() : null } : {}),
           ...(input.data.sms !== undefined ? { smsConsentAt: next.smsEnabled ? new Date() : null } : {}),
-          ...(input.data.whatsapp !== undefined ? { whatsappConsentAt: next.whatsappEnabled ? new Date() : null } : {}),
+        ...(input.data.whatsapp !== undefined ? { whatsappConsentAt: next.whatsappEnabled ? new Date() : null } : {}),
+        ...(input.data.push !== undefined ? { pushEnabled: input.data.push, pushConsentAt: input.data.push ? new Date() : null } : {}),
         },
       })
       const disabledChannels = [
         ...(input.data.email === false ? ['EMAIL' as const] : []),
         ...(input.data.sms === false ? ['SMS' as const] : []),
         ...(input.data.whatsapp === false ? ['WHATSAPP' as const] : []),
+        ...(input.data.push === false ? ['PUSH' as const] : []),
       ]
       if (disabledChannels.length) await tx.notificationDelivery.updateMany({
         where: { channel: { in: disabledChannels }, status: 'PENDING', notification: { userId: user.id } },
         data: { status: 'SUPPRESSED', lastErrorCode: 'RECIPIENT_OPTED_OUT' },
       })
+      for (const [channel, enabled] of Object.entries(input.data)) await tx.communicationConsentEvent.create({ data: { userId: user.id, channel: channel.toUpperCase(), enabled } })
+      if (input.data.push === false) await tx.pushSubscription.deleteMany({ where: { userId: user.id } })
       return record
     })
-    response.json({ emailEnabled: updated.emailEnabled, smsEnabled: updated.smsEnabled, whatsappEnabled: updated.whatsappEnabled })
+    response.json({ emailEnabled: updated.emailEnabled, smsEnabled: updated.smsEnabled, whatsappEnabled: updated.whatsappEnabled, pushEnabled: updated.pushEnabled })
+  })
+
+  router.get('/communication/push-key', auth.authenticate, async (_request, response) => {
+    response.set('Cache-Control', 'no-store').json({ publicKey: process.env.VAPID_PUBLIC_KEY ?? null })
+  })
+
+  router.put('/communication/push-subscription', auth.authenticate, async (request, response) => {
+    const input = z.object({ endpoint: z.string().url().max(2048).refine(value => {
+      const endpoint = new URL(value)
+      const approvedPushHosts = ['fcm.googleapis.com', 'push.services.mozilla.com', 'wns.windows.com', 'push.apple.com']
+      return endpoint.protocol === 'https:' && !endpoint.username && !endpoint.password && (!endpoint.port || endpoint.port === '443')
+        && approvedPushHosts.some(host => endpoint.hostname === host || endpoint.hostname.endsWith(`.${host}`))
+    }), keys: z.object({ p256dh: z.string().min(32).max(256), auth: z.string().min(16).max(128) }).strict() }).strict().safeParse(request.body)
+    if (!input.success) throw new ApiError(400, 'INVALID_PUSH_SUBSCRIPTION', 'The browser subscription is invalid.')
+    const user: Identity = response.locals.user
+    if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY || !process.env.VAPID_SUBJECT) throw new ApiError(503, 'PUSH_UNAVAILABLE', 'Browser push is not configured.')
+    const endpointHash = createHash('sha256').update(input.data.endpoint).digest('hex')
+    const existingSubscription = await db.pushSubscription.findUnique({ where: { endpointHash }, select: { id: true, userId: true } })
+    if (existingSubscription && existingSubscription.userId !== user.id) throw new ApiError(409, 'PUSH_SUBSCRIPTION_OWNED', 'This browser subscription is already associated with another account.')
+    const preference = await db.communicationPreference.upsert({ where: { userId: user.id }, create: { userId: user.id, pushEnabled: true, pushConsentAt: new Date() }, update: { pushEnabled: true, pushConsentAt: new Date() } })
+    if (existingSubscription) {
+      await db.pushSubscription.update({ where: { id: existingSubscription.id }, data: { preferenceId: preference.id, endpoint: input.data.endpoint, p256dh: input.data.keys.p256dh, auth: input.data.keys.auth } })
+    } else {
+      await db.pushSubscription.create({ data: { userId: user.id, preferenceId: preference.id, endpointHash, endpoint: input.data.endpoint, p256dh: input.data.keys.p256dh, auth: input.data.keys.auth } })
+    }
+    await db.communicationConsentEvent.create({ data: { userId: user.id, channel: 'PUSH', enabled: true, source: 'browser-subscription' } })
+    response.status(204).end()
+  })
+
+  router.get('/student/privacy/export', auth.authenticate, auth.authorize('STUDENT'), async (_request, response) => {
+    const user: Identity = response.locals.user
+    const record = await db.user.findUniqueOrThrow({ where: { id: user.id }, select: {
+      id: true, name: true, email: true, createdAt: true,
+      student: { select: {
+        registrationNo: true, verification: true, academicStatus: true,
+        batch: { select: { name: true, cohort: { select: { name: true } }, programme: { select: { name: true, institute: { select: { name: true } } } } } },
+        semester: { select: { name: true, ordinal: true } },
+        phaseRegistrations: { select: { attendance: true, accommodation: true, arrival: true, departure: true, phase: { select: { name: true, number: true, accommodationStart: true, accommodationEnd: true, event: { select: { name: true } } } } } },
+        bookings: { select: { reference: true, status: true, startsAt: true, endsAt: true, createdAt: true, phase: { select: { name: true, number: true } }, arrivalSlots: { select: { reservedAt: true, cancelledAt: true, slot: { select: { startsAt: true, endsAt: true, status: true } } } } } },
+      } },
+      communicationPreference: { select: { emailEnabled: true, emailConsentAt: true, smsEnabled: true, smsConsentAt: true, whatsappEnabled: true, whatsappConsentAt: true, pushEnabled: true, pushConsentAt: true, updatedAt: true } },
+      communicationConsentEvents: { select: { channel: true, enabled: true, consentedAt: true }, orderBy: { consentedAt: 'asc' } },
+    } })
+    response.set('Content-Disposition', 'attachment; filename="campussync-my-data.json"').set('Cache-Control', 'no-store').json(record)
+  })
+
+  router.post('/student/privacy/delete-request', auth.authenticate, auth.authorize('STUDENT'), async (_request, response) => {
+    const user: Identity = response.locals.user
+    const existing = await db.studentPrivacyRequest.findFirst({ where: { userId: user.id, status: 'PENDING' } })
+    if (existing) return response.status(202).json({ requestId: existing.id, status: existing.status })
+    const record = await db.studentPrivacyRequest.create({ data: { userId: user.id } })
+    response.status(202).json({ requestId: record.id, status: record.status })
   })
 
   router.get('/admin/integrations/health', auth.authenticate, auth.authorize('ADMIN'), async (_request, response) => {
     await db.$queryRaw`SELECT 1`
+    const providers = configuredCommunicationProviders()
     const [deliveryCounts, oldestPending, workerRows] = await Promise.all([
       db.notificationDelivery.groupBy({ by: ['channel', 'status'], _count: { _all: true } }),
       db.notificationDelivery.findFirst({ where: { status: 'PENDING' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }),
@@ -144,10 +205,10 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
         { id: 'postgres', name: 'PostgreSQL', status: 'OPERATIONAL', detail: 'Database query succeeded.' },
         { id: 'realtime', name: 'Socket.IO outbox dispatcher', status: stateLabel(workerStates.find(item => item.name === 'realtime-outbox')?.state ?? 'UNKNOWN'), detail: 'Process-local outbox dispatcher heartbeat; does not confirm client delivery.' },
         { id: 'workers', name: 'Background workers', status: backgroundState, detail: `Database heartbeat ${background?.heartbeatAt.toISOString() ?? 'not recorded'}; last successful cycle ${background?.lastJobSuccessAt?.toISOString() ?? 'not recorded'}; recent failure ${background?.lastFailureCode ?? 'none recorded'}.` },
-        { id: 'email', name: 'Email', status: 'NOT_CONFIGURED', detail: 'No email provider adapter is registered.' },
-        { id: 'sms', name: 'SMS', status: 'NOT_CONFIGURED', detail: 'No SMS provider adapter is registered.' },
-        { id: 'whatsapp', name: 'WhatsApp Business', status: 'NOT_CONFIGURED', detail: 'No authorized WhatsApp provider adapter is registered.' },
-        { id: 'push', name: 'Browser push', status: 'NOT_CONFIGURED', detail: 'Web push subscription and delivery infrastructure is not configured.' },
+        { id: 'email', name: 'Email', status: providerAvailable('EMAIL', providers) ? 'UNKNOWN' : 'NOT_CONFIGURED', detail: providerAvailable('EMAIL', providers) ? 'Resend adapter is configured; delivery is not independently probed here.' : 'No live email provider adapter is configured. Non-production fallback is dry-run only.' },
+        { id: 'sms', name: 'SMS', status: providerAvailable('SMS', providers) ? 'UNKNOWN' : 'NOT_CONFIGURED', detail: providerAvailable('SMS', providers) ? 'Twilio adapter is configured; delivery is not independently probed here.' : 'No live SMS provider adapter is configured. Non-production fallback is dry-run only.' },
+        { id: 'whatsapp', name: 'WhatsApp Business', status: providerAvailable('WHATSAPP', providers) ? 'UNKNOWN' : 'NOT_CONFIGURED', detail: providerAvailable('WHATSAPP', providers) ? 'Twilio WhatsApp adapter is configured; delivery is not independently probed here.' : 'No live WhatsApp adapter is configured. Non-production fallback is dry-run only.' },
+        { id: 'push', name: 'Browser push', status: providerAvailable('PUSH', providers) ? 'UNKNOWN' : 'NOT_CONFIGURED', detail: providerAvailable('PUSH', providers) ? 'VAPID delivery is configured; delivery is not independently probed here.' : 'VAPID push is unavailable. Non-production fallback is dry-run only.' },
         { id: 'attachments', name: 'Private attachment storage', status: 'UNKNOWN', detail: 'Storage health is not independently probed.' },
         { id: 'reports', name: 'Report generation', status: 'UNKNOWN', detail: 'Report generation health is not independently probed.' },
       ],
@@ -177,7 +238,7 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
       status: { notIn: ['DRAFT', 'CANCELLED', 'ARCHIVED', 'COMPLETED'] },
       event: { managed: true, status: { notIn: ['DRAFT', 'CANCELLED', 'ARCHIVED', 'COMPLETED'] }, programme: { instituteId: student.batch.programme.instituteId } },
     }, select: { id: true, eventId: true, name: true, number: true, status: true, rules: true, accommodationStart: true, accommodationEnd: true,
-      checkInOpen: true, checkoutDeadline: true, groupClose: true, turnoverBufferMinutes: true,
+      checkInOpen: true, checkoutDeadline: true, turnoverBufferMinutes: true,
       event: { select: { id: true, name: true, timezone: true, status: true, startsAt: true } } }, orderBy: [{ accommodationStart: 'asc' }, { id: 'asc' }] }) : []
     const eligibility = student && activePhases.length ? await db.phaseEligibility.findMany({ where: { studentId: student.id, phaseId: { in: activePhases.map(phase => phase.id) } } }) : []
     const eligibilityByPhase = new Map(eligibility.map(record => [record.phaseId, record]))
@@ -221,13 +282,10 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
     else if (hasRuleMatchAwaitingRecalculation) phaseAssignment = { status: 'RECALCULATION_REQUIRED', message: 'Your academic record matches a phase rule, but its assignment has not been saved yet. Contact the programme administrator.', missingFields: [], conflictCount: 0 }
     else phaseAssignment = { status: 'NO_MATCHING_RULE', message: evaluations.find(item => item.current?.state === 'INELIGIBLE')?.current?.reason ?? 'No published phase rule matches your verified academic record.', missingFields: [], conflictCount: 0 }
     const phase = phaseAssignment.status === 'ASSIGNED' ? current?.phase ?? null : null
-    const [timeline, group, releasedBeds, bookings, notifications] = phase && student ? await Promise.all([
+    const [timeline, releasedBeds, bookings, notifications] = phase && student ? await Promise.all([
       db.immersionPhase.findMany({ where: { eventId: phase.eventId, status: { notIn: ['DRAFT','CANCELLED','ARCHIVED'] } }, orderBy: [{ number: 'asc' }, { id: 'asc' }], select: {
         id: true, eventId: true, name: true, number: true, status: true, accommodationStart: true, accommodationEnd: true,
-        checkInOpen: true, checkoutDeadline: true, groupOpen: true, groupClose: true, turnoverBufferMinutes: true,
-      } }),
-      db.groupMembership.findFirst({ where: { studentId: student.id, status: 'ACTIVE', group: { phaseId: phase.id } }, select: {
-        group: { select: { id: true, name: true, status: true, targetSize: true, members: { where: { status: 'ACTIVE' }, select: { studentId: true, consentAt: true } } } },
+        checkInOpen: true, checkoutDeadline: true, turnoverBufferMinutes: true,
       } }),
       db.phaseBedAllocation.count({ where: { phaseId: phase.id, active: true } }),
       db.studentBooking.findMany({ where: { studentId: student.id, phaseId: phase.id, status: 'CONFIRMED', cancelledAt: null }, select: {
@@ -236,21 +294,18 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
       } }),
       db.notification.findMany({ where: { eventId: phase.eventId, userId: user.id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 3,
         select: { id: true, title: true, body: true, readAt: true, createdAt: true } }),
-    ]) : [[], null, 0, [], []] as const
-    const members = group?.group.members ?? []
-    const consented = members.filter(member => member.consentAt !== null).length
-    const groupReady = !!group?.group && members.length >= group.group.targetSize && consented >= group.group.targetSize
+    ]) : [[], 0, [], []] as const
     const confirmed = bookings.length
     const passes = bookings.filter(booking => booking.passes.length > 0).length
     const bookedArrival = bookings.some(booking => booking.arrivalSlots.length > 0)
     const academicVerified = student?.verification === 'VERIFIED' && student.academicStatus === 'ACTIVE'
-    const allotmentProgress = (academicVerified ? 20 : 0) + (phase ? 20 : 0) + (groupReady ? 25 : 0) + (confirmed ? 20 : 0) + (passes ? 15 : 0)
-    const readinessScore = (academicVerified ? 20 : 0) + (phase ? 20 : 0) + (groupReady ? 24 : 0) + (confirmed ? 20 : 0) + (passes ? 16 : 0)
-    const readinessSteps = [academicVerified, !!phase, groupReady, !!confirmed, !!passes].filter(Boolean).length
+    const allotmentProgress = (academicVerified ? 25 : 0) + (phase ? 25 : 0) + (confirmed ? 25 : 0) + (passes ? 25 : 0)
+    const readinessScore = allotmentProgress
+    const readinessSteps = [academicVerified, !!phase, !!confirmed, !!passes].filter(Boolean).length
     response.json({ metrics: [metric('Upcoming immersions', active), metric('Campus hostels', hostelCount)], events: upcoming, businessNow: now.toISOString(),
       student: student ? { ...student, name: user.name, email: user.email } : null,
-      phaseAssignment, phase, timeline, releasedBeds, group: group?.group ? { status: group.group.status, size: members.length, targetSize: group.group.targetSize, consented, ready: groupReady } : null,
-      booking: { confirmed, passes, bookedArrival }, allotmentProgress, readiness: { score: readinessScore, stepsComplete: readinessSteps, totalSteps: 5 }, notifications,
+      phaseAssignment, phase, timeline, releasedBeds,
+      booking: { confirmed, passes, bookedArrival }, allotmentProgress, readiness: { score: readinessScore, stepsComplete: readinessSteps, totalSteps: 4 }, notifications,
     })
   })
 
@@ -269,9 +324,54 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
   })
 
   router.use('/admin', auth.authenticate, auth.authorize('ADMIN'))
+  router.get('/admin/privacy/requests', async (request, response) => {
+    const status = z.enum(['PENDING', 'APPROVED', 'DENIED', 'EXECUTED']).optional().parse(request.query.status)
+    const items = await db.studentPrivacyRequest.findMany({ where: status ? { status } : { status: { in: ['PENDING', 'APPROVED'] } }, orderBy: { requestedAt: 'asc' }, take: 100,
+      select: { id: true, status: true, requestedAt: true, reviewedAt: true, decisionNote: true, user: { select: { name: true, email: true, student: { select: { registrationNo: true } } } } } })
+    response.set('Cache-Control', 'no-store').json({ items })
+  })
+  router.patch('/admin/privacy/requests/:requestId', async (request, response) => {
+    const input = z.object({ decision: z.enum(['APPROVED', 'DENIED']), note: z.string().trim().max(500).optional() }).strict().safeParse(request.body)
+    if (!input.success) throw new ApiError(400, 'INVALID_PRIVACY_DECISION', 'Provide an approval or denial and an optional review note.')
+    const user = response.locals.user as Identity
+    const result = await db.studentPrivacyRequest.updateMany({ where: { id: request.params.requestId, status: 'PENDING' }, data: { status: input.data.decision, reviewedById: user.id, reviewedAt: new Date(), decisionNote: input.data.note ?? null } })
+    if (!result.count) throw new ApiError(404, 'PRIVACY_REQUEST_NOT_FOUND', 'The pending privacy request was not found.')
+    await db.auditLog.create({ data: { actorId: user.id, action: `STUDENT_PRIVACY_REQUEST_${input.data.decision}`, targetType: 'StudentPrivacyRequest', targetId: request.params.requestId } })
+    response.status(204).end()
+  })
+  router.post('/admin/privacy/requests/:requestId/execute', async (request, response) => {
+    const user = response.locals.user as Identity
+    await db.$transaction(async tx => {
+      const privacyRequest = await tx.studentPrivacyRequest.findFirst({
+        where: { id: request.params.requestId, status: 'APPROVED' },
+        include: { user: { include: { student: { include: { bookings: { include: {
+          admission: { include: { keyCustodies: true, checkout: true } },
+        } } } } } } },
+      })
+      if (!privacyRequest?.user.student) throw new ApiError(404, 'APPROVED_PRIVACY_REQUEST_NOT_FOUND', 'An approved student deletion request was not found.')
+      const bookings = privacyRequest.user.student.bookings
+      const occupied = bookings.some(booking => booking.admission?.checkedInAt && !booking.admission.checkout)
+        || bookings.some(booking => booking.admission?.keyCustodies.some(key => key.returnedAt === null))
+      const futureConfirmed = bookings.some(booking => booking.status === 'CONFIRMED' && !booking.cancelledAt && booking.endsAt > new Date())
+      if (occupied || futureConfirmed) throw new ApiError(409, 'PRIVACY_REQUEST_REQUIRES_OPERATIONAL_REVIEW', 'The student has an active stay or future confirmed booking. Resolve it through the authorized operational workflow before erasure.')
+      const studentId = privacyRequest.user.student.id
+      const userId = privacyRequest.userId
+      await tx.digitalAllotmentPass.updateMany({ where: { booking: { studentId }, status: { in: ['ISSUED', 'ACTIVE'] } }, data: { status: 'REVOKED', revokedAt: new Date(), reason: 'ACCOUNT_PRIVACY_ERASURE' } })
+      await tx.refreshSession.deleteMany({ where: { userId } })
+      await tx.pushSubscription.deleteMany({ where: { userId } })
+      await tx.communicationPreference.updateMany({ where: { userId }, data: { emailEnabled: false, smsEnabled: false, whatsappEnabled: false, pushEnabled: false, emailConsentAt: null, smsConsentAt: null, whatsappConsentAt: null, pushConsentAt: null } })
+      await tx.notificationDelivery.updateMany({ where: { notification: { userId }, channel: { in: ['EMAIL', 'SMS', 'WHATSAPP', 'PUSH'] }, status: { in: ['PENDING', 'PROCESSING'] } }, data: { status: 'SUPPRESSED', claimedAt: null, lastErrorCode: 'ACCOUNT_PRIVACY_ERASURE' } })
+      await tx.assistantConversation.deleteMany({ where: { userId } })
+      await tx.studentProfile.update({ where: { id: studentId }, data: { registrationNo: `ERASED-${studentId}` } })
+      await tx.user.update({ where: { id: userId }, data: { name: 'Deleted account', email: `deleted+${userId}@invalid.campussync`, deskPhone: null, passwordHash: `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}` } })
+      await tx.studentPrivacyRequest.update({ where: { id: privacyRequest.id }, data: { status: 'EXECUTED', reviewedById: user.id, reviewedAt: new Date() } })
+      await tx.auditLog.create({ data: { actorId: user.id, action: 'STUDENT_PRIVACY_ERASURE_EXECUTED', targetType: 'StudentPrivacyRequest', targetId: privacyRequest.id } })
+    })
+    response.status(204).end()
+  })
   router.get('/admin/overview', async (request, response) => {
     const query = z.object({ eventId: z.string().trim().min(1).optional(), phaseId: z.string().trim().min(1).optional() }).strict().parse(request.query)
-    const eventWhere: Prisma.ImmersionEventWhereInput = { managed: true, status: { notIn: ['CANCELLED', 'ARCHIVED'] } }
+    const eventWhere: Prisma.ImmersionEventWhereInput = { managed: true, status: { notIn: ['DRAFT', 'CANCELLED', 'ARCHIVED'] } }
     const eventSelect = {
       id: true, name: true, status: true, startsAt: true, endsAt: true, timezone: true,
       programme: { select: { instituteId: true } },
@@ -279,11 +379,11 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
         bookingOpen: true, bookingClose: true, turnoverBufferMinutes: true } },
     } as const
     let event = query.eventId
-      ? await db.immersionEvent.findFirst({ where: { id: query.eventId, managed: true }, select: eventSelect })
+      ? await db.immersionEvent.findFirst({ where: { id: query.eventId, ...eventWhere }, select: eventSelect })
       : await db.immersionEvent.findFirst({ where: { ...eventWhere, endsAt: { gte: new Date() } }, orderBy: { startsAt: 'asc' }, select: eventSelect })
     if (!query.eventId && !event) event = await db.immersionEvent.findFirst({ where: eventWhere, orderBy: { endsAt: 'desc' }, select: eventSelect })
     if (query.eventId && !event) throw new ApiError(404, 'IMMERSION_NOT_FOUND', 'The selected immersion is unavailable to this account.')
-    const immersions = await db.immersionEvent.findMany({ where: { managed: true },
+    const immersions = await db.immersionEvent.findMany({ where: eventWhere,
       select: { id: true, name: true, status: true, startsAt: true, endsAt: true, timezone: true, phases: { select: { turnoverBufferMinutes: true } } },
       orderBy: { startsAt: 'desc' }, take: 100 })
     if (!event) return response.json({ event: null, selectedEventId: null, phases: [], selectedPhaseId: null, metrics: emptyAdminMetrics(), hostels: [], immersions })
@@ -292,12 +392,10 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
     if (query.phaseId && !phases.some(phase => phase.id === query.phaseId)) throw new ApiError(404, 'PHASE_NOT_FOUND', 'The selected phase does not belong to the selected immersion.')
     const selected = query.phaseId ? phases.filter(phase => phase.id === query.phaseId) : phases
     const selectedIds = selected.map(phase => phase.id)
-    const [eligibility, releasedBeds, reservedBeds, confirmedBookings, waitlisted, registrations, checkedIn, hostelRows] = await Promise.all([
-      selectedIds.length ? db.$queryRaw<Array<{ eligible: number; conflicts: number }>>`
-        SELECT count(DISTINCT "studentId") FILTER (WHERE state IN ('ELIGIBLE','MANUALLY_APPROVED'))::int AS eligible,
-          count(DISTINCT "studentId") FILTER (WHERE state IN ('INELIGIBLE','PENDING_VERIFICATION','EXCLUDED'))::int AS conflicts
-        FROM "PhaseEligibility" WHERE "phaseId" IN (${Prisma.join(selectedIds)})
-      ` : Promise.resolve([{ eligible: 0, conflicts: 0 }]),
+    const [eligibleByStudent, releasedBeds, reservedBeds, confirmedBookings, waitlisted, registrations, checkedIn, hostelRows] = await Promise.all([
+      selectedIds.length ? db.phaseEligibility.groupBy({ by: ['studentId'],
+        where: { phaseId: { in: selectedIds }, state: { in: ['ELIGIBLE', 'MANUALLY_APPROVED'] } },
+        _count: { _all: true } }) : Promise.resolve([]),
       db.phaseBedAllocation.count({ where: { phaseId: { in: selectedIds }, active: true, pool: 'GENERAL' } }),
       db.phaseBedAllocation.count({ where: { phaseId: { in: selectedIds }, active: true, pool: { not: 'GENERAL' } } }),
       db.studentBooking.count({ where: { phaseId: { in: selectedIds }, status: 'CONFIRMED', cancelledAt: null } }),
@@ -350,7 +448,8 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
     const combinedStayCapacity = [...hostels.values()].reduce((sum, hostel) => sum + hostel.phases.filter(phase => selectedIds.includes(phase.phaseId)).reduce((phaseSum, phase) => phaseSum + phase.releasedBeds, 0), 0)
     response.json({ event: { id: event.id, name: event.name, status: event.status, startsAt: event.startsAt, endsAt: event.endsAt, timezone: event.timezone,
         turnover }, selectedEventId: event.id, phases, selectedPhaseId: query.phaseId ?? null,
-      metrics: { eligibleStudents: eligibility[0]?.eligible ?? 0, releasedBeds, reservedBeds, confirmedBookings, waitlisted, eligibilityConflicts: eligibility[0]?.conflicts ?? 0,
+      metrics: { eligibleStudents: eligibleByStudent.length, releasedBeds, reservedBeds, confirmedBookings, waitlisted,
+        eligibilityConflicts: eligibleByStudent.filter(student => student._count._all > 1).length,
         physicalBeds, hostelCount: hostels.size, combinedStayCapacity, utilization: releasedBeds ? Math.min(100, confirmedBookings / releasedBeds * 100) : 0,
         expectedArrivals: registrations, checkedIn },
       hostels: [...hostels.values()], immersions: immersions.map(item => ({ ...item,

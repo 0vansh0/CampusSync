@@ -151,7 +151,7 @@ The new `student-import.ts` category validation is covered by a regression asser
 - Production-mode login attempt for a demo account: HTTP 401, as required.
 - Main workspace has no student profile or student account, so student login is not expected until import and account provisioning.
 - Old passes cannot validate because all database pass rows and credentials were removed. Physical occupancy/admission records are zero.
-- No job rows remain to recreate deleted student notifications. Seed scripts are explicit; startup does not execute them. `README.md` now warns not to run `npm run db:seed` after this reset because it intentionally repopulates demo fixtures.
+- No job rows remain to recreate deleted student notifications. Seed scripts are explicit; startup does not execute them. `archive/README.md` now warns not to run `npm run db:seed` after this reset because it intentionally repopulates demo fixtures.
 
 ## Files changed
 
@@ -161,7 +161,7 @@ The new `student-import.ts` category validation is covered by a regression asser
 - `apps/api/src/modules/immersion/student-import.ts` — validate accommodation categories against configured active hostel audiences.
 - `tests/immersion.integration.test.ts` — invalid-category regression case.
 - `.gitignore` — ignore backup files/directories; PostgreSQL dumps and ZIPs were already ignored.
-- `README.md` — document safe reset invocation and the explicit seed warning.
+- `archive/README.md` — document safe reset invocation and the explicit seed warning.
 - `docs/DATABASE_RESET_REPORT.md` — this report.
 
 The local `.env`, schema, migrations, source application interfaces, and database schema were not changed. No ZIP/release packaging script was found. The database dump and count snapshots are outside the repository; the repository ignores `*.dump`, `*.backup`, and backup directories. This workspace does not expose Git history/status, so historical tracking of prior secrets or external archives could not be audited here.

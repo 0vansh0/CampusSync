@@ -16,7 +16,6 @@ import { auditEvent, draftSchema, eligibleStates, eventById, instant, lifecycle,
 import { eligibilityCandidates, liveCapacity } from './release.js'
 import { confirmStudents, planStudents, studentExample, studentHeaders } from './student-import.js'
 import { allStudentBookings, availableBeds, bookingConfirmationInput, bookingIdSchema, cancelBooking, confirmHold, createHold, createPhaseBookingHold, confirmPhaseBooking, joinWaitlist, leaveWaitlist, joinPhaseWaitlist, leavePhaseWaitlist, mapBookingConflict, phaseAvailability, studentBookings } from './booking.js'
-import { answerInvitation, createGroup, createJoinCode, currentGroup, groupRecommendations, inviteByRoll, pendingInvitations, setGroupPreferences } from './groups.js'
 import { createWindow, lifecycleInput, notify, publicEvent, publish, register, registerInput, releasePreview, saveDraft, studentAccess, studentDetail, transition } from './service.js'
 import { createPhase, evaluatePhaseRoster, listPhases, phaseTransition, phaseIdSchema, phaseRegistrationInput, recalculatePhaseRoster, recalculateStudentEligibility, registerPhase, setPhaseEligibility, studentPhase, studentPhases, transitionPhase, updatePhase } from './phases.js'
 import { phaseInventoryPreview, releasePhaseInventory } from './phase-inventory.js'
@@ -85,7 +84,6 @@ const studentView = { user: { select: { name: true, email: true, isDemo: true } 
 const allocationView = { bed: { select: { label: true, room: { select: {
   number: true, floor: { select: { label: true, block: { select: { name: true } }, hostel: { select: { id: true, name: true } } } },
 } } } } } as const
-const groupBedSelect = { label: true, room: { select: { number: true, floor: { select: { label: true, hostel: { select: { id: true, name: true } } } } } } } as const
 
 async function allocations(db: PrismaClient, eventId: string, page: z.output<typeof pageSchema>, hostelId?: string) {
   const where: Prisma.ImmersionBedAllocationWhereInput = { eventId, active: true, ...(hostelId ? { bed: { room: { floor: { hostelId } } } } : {}) }
@@ -221,8 +219,8 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
   })
   const limited = rateLimit({ windowMs: 60_000, limit: testMode ? 500 : 45, standardHeaders: true, legacyHeaders: false,
     handler: (_req, _res, next) => next(new ApiError(429, 'RATE_LIMITED', 'Too many immersion operations. Try again in a minute.')) })
-  const groupLimited = rateLimit({ windowMs: 60_000, limit: testMode ? 500 : 30, standardHeaders: true, legacyHeaders: false,
-    handler: (_req, _res, next) => next(new ApiError(429, 'RATE_LIMITED', 'Too many roommate group operations. Try again in a minute.')) })
+  const roommateLimited = rateLimit({ windowMs: 60_000, limit: testMode ? 500 : 30, standardHeaders: true, legacyHeaders: false,
+    handler: (_req, _res, next) => next(new ApiError(429, 'RATE_LIMITED', 'Too many roommate operations. Try again in a minute.')) })
   router.use('/admin', admin)
 
   if (developmentMode) {
@@ -420,7 +418,7 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
     ])
     const phaseIds = items.flatMap(item => item.phases.map(phase => phase.id))
     const now = businessNow()
-    const phaseStats = phaseIds.length ? await db.$queryRaw<Array<{ phaseId: string; eligible: number; registrations: number; attending: number; released: number; available: number; confirmed: number; groups: number; waitlisted: number }>>`
+    const phaseStats = phaseIds.length ? await db.$queryRaw<Array<{ phaseId: string; eligible: number; registrations: number; attending: number; released: number; available: number; confirmed: number; waitlisted: number }>>`
       SELECT p.id AS "phaseId",
         (SELECT count(*)::int FROM "PhaseEligibility" e WHERE e."phaseId"=p.id AND e.state IN ('ELIGIBLE','MANUALLY_APPROVED')) AS eligible,
         (SELECT count(*)::int FROM "PhaseRegistration" r WHERE r."phaseId"=p.id) AS registrations,
@@ -437,7 +435,6 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
               AND (sb.status='CONFIRMED' OR (sb.status='HOLD' AND sb."holdExpiresAt">${now})))
             AND NOT EXISTS (SELECT 1 FROM "BedReservation" br WHERE br."bedId"=b.id AND br."cancelledAt" IS NULL AND br."startsAt"<p."accommodationEnd" AND br."endsAt">p."accommodationStart")) AS available,
         (SELECT count(*)::int FROM "StudentBooking" b WHERE b."phaseId"=p.id AND b.status='CONFIRMED') AS confirmed,
-        (SELECT count(*)::int FROM "RoommateGroup" g WHERE g."phaseId"=p.id AND g.status IN ('FORMING','READY','BOOKING_IN_PROGRESS','BOOKED','WAITLISTED')) AS groups,
         (SELECT count(*)::int FROM "BookingWaitlistEntry" w WHERE w."phaseId"=p.id AND w."removedAt" IS NULL) AS waitlisted
       FROM "ImmersionPhase" p WHERE p.id IN (${Prisma.join(phaseIds)})
     ` : []
@@ -455,7 +452,7 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
           specialization: rule.specializationMode === 'SELECTED' ? (Array.isArray(rule.specializationCodes) ? rule.specializationCodes.join('/') : '') : rule.specializationMode === 'ANY' ? 'AICS / CSDA' : 'All specializations',
           semesters: Array.isArray(rule.semesterOrdinals) ? rule.semesterOrdinals.filter((value): value is number => typeof value === 'number') : [],
         }))
-        return { ...phase, eligibility, summary: statsById.get(phase.id) ?? { phaseId: phase.id, eligible: 0, registrations: 0, attending: 0, released: 0, available: 0, confirmed: 0, groups: 0, waitlisted: 0 },
+        return { ...phase, eligibility, summary: statsById.get(phase.id) ?? { phaseId: phase.id, eligible: 0, registrations: 0, attending: 0, released: 0, available: 0, confirmed: 0, waitlisted: 0 },
           registrationStatus: phase.registrationDeadline && now < phase.registrationDeadline ? 'OPEN' : 'CLOSED',
           bookingStatus: phase.bookingOpen && phase.bookingClose && now >= phase.bookingOpen && now < phase.bookingClose ? 'OPEN'
             : phase.bookingOpen && now < phase.bookingOpen ? 'UPCOMING' : 'CLOSED' }
@@ -855,51 +852,6 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
     res.json(result)
   })
 
-  admin.get('/groups', async (req, res) => {
-    const query = parse(pageSchema.extend({ eventId: id.optional(), status: z.enum(['FORMING','READY','BOOKING_IN_PROGRESS','BOOKED','WAITLISTED','REALLOCATION_REQUIRED','DISSOLVED','ARCHIVED']).optional() }).strict(), req.query)
-    const where: Prisma.RoommateGroupWhereInput = { ...(query.eventId ? { eventId: query.eventId } : {}), ...(query.status ? { status: query.status } : {}) }
-    const [items,total] = await db.$transaction([
-      db.roommateGroup.findMany({ where, ...pagination(query), orderBy: [{ lastActivityAt: 'desc' }, { id: 'asc' }], select: {
-        id: true, eventId: true, name: true, targetSize: true, category: true, status: true, createdAt: true, lastActivityAt: true,
-        event: { select: { name: true } }, leader: { select: { registrationNo: true, user: { select: { name: true } } } },
-        members: { where: { status: 'ACTIVE' }, select: { studentId: true, student: { select: { registrationNo: true, user: { select: { name: true } } } } } },
-        proposals: { orderBy: { version: 'desc' }, take: 1, select: { id: true, version: true, status: true, consents: { select: { decision: true } } } },
-        bookings: { select: { id: true, status: true, reference: true, bed: { select: groupBedSelect } } },
-      } }), db.roommateGroup.count({ where }),
-    ])
-    res.json(pageResult(items,total,query))
-  })
-  admin.post('/groups/:id/cancel', async (req, res) => {
-    const groupId = parse(id, req.params.id)
-    const input = parse(z.object({ reason: text(500) }).strict(), req.body)
-    const result = await write(async tx => {
-      const group = await tx.roommateGroup.findUnique({ where: { id: groupId }, include: {
-        members: { where: { status: 'ACTIVE' }, select: { student: { select: { userId: true } } } },
-        invitations: { where: { status: 'PENDING' }, select: { id: true } },
-      } })
-      if (!group) throw problem('Roommate group not found.', 404)
-      if (group.status === 'DISSOLVED') return { groupId, status: group.status, cancelled: 0 }
-      const claims = await tx.studentBooking.findMany({ where: { groupId, status: { in: ['HOLD','CONFIRMED'] } }, select: { id: true, eventId: true, studentId: true, status: true } })
-      if (claims.length) {
-        await tx.studentBooking.updateMany({ where: { id: { in: claims.map(claim => claim.id) } }, data: { status: 'CANCELLED', cancelledAt: businessNow(), holdExpiresAt: null } })
-        for (const claim of claims) await revokeBookingPasses(tx, claim.id, input.reason)
-        await tx.studentBookingHistory.createMany({ data: claims.map(claim => ({ bookingId: claim.id, actorId: actor(res.locals).id, from: claim.status, to: 'CANCELLED' as const, reason: input.reason })) })
-        await tx.scheduledJob.updateMany({ where: { eventId: group.eventId, key: { in: claims.map(claim => 'booking-hold:' + claim.id) }, doneAt: null }, data: { doneAt: businessNow() } })
-      }
-      await tx.groupBookingProposal.updateMany({ where: { groupId, status: { notIn: ['CANCELLED','EXPIRED','REJECTED'] } }, data: { status: 'CANCELLED' } })
-      if (group.invitations.length) {
-        await tx.groupInvitation.updateMany({ where: { id: { in: group.invitations.map(item => item.id) }, status: 'PENDING' }, data: { status: 'CANCELLED', respondedAt: businessNow() } })
-        await tx.scheduledJob.updateMany({ where: { eventId: group.eventId, key: { in: group.invitations.map(item => 'group-invitation:' + item.id) }, doneAt: null }, data: { doneAt: businessNow() } })
-      }
-      await tx.roommateGroup.update({ where: { id: groupId }, data: { status: 'DISSOLVED', lastActivityAt: businessNow() } })
-      await tx.auditLog.create({ data: { actorId: actor(res.locals).id, immersionId: group.eventId, action: 'ADMIN_ROOMMATE_GROUP_CANCELLED', targetType: 'ROOMMATE_GROUP', targetId: groupId, detail: { reason: input.reason } } })
-      await tx.notification.createMany({ data: group.members.map(member => ({ eventId: group.eventId, userId: member.student.userId, key: 'admin-group-cancelled:' + groupId,
-        title: 'Roommate group cancelled', body: input.reason })), skipDuplicates: true })
-      return { groupId, status: 'DISSOLVED', cancelled: claims.length }
-    })
-    res.json(result)
-  })
-
   admin.get('/arrival/counters', async (req, res) => {
     const query = parse(pageSchema.extend({ phaseId: id.optional(), hostelId: id.optional() }).strict(), req.query)
     const where = { ...(query.phaseId ? { phaseId: query.phaseId } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}) }
@@ -1135,28 +1087,28 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
   })
   student.get('/roommates', async (_req, res) => res.json(await listRoomCoordination(db, actor(res.locals).id)))
   student.get('/roommate-preferences',async(_req,res)=>res.json(await getRoommatePreferences(db,actor(res.locals).id)))
-  student.put('/roommate-preferences',groupLimited,async(req,res)=>{
+  student.put('/roommate-preferences',roommateLimited,async(req,res)=>{
     const input=parse(roommatePreferenceInput,req.body)
     res.json(await db.$transaction(tx=>saveRoommatePreferences(tx,actor(res.locals).id,input)))
   })
-  student.get('/roommate-discovery',groupLimited,async(req,res)=>{
+  student.get('/roommate-discovery',roommateLimited,async(req,res)=>{
     const query=parse(z.object({phaseId:id}).strict(),req.query)
     res.json(await discoverRoommates(db,actor(res.locals).id,query.phaseId))
   })
   student.get('/roommate-connections',async(_req,res)=>res.json(await listRoommateConnections(db,actor(res.locals).id)))
-  student.post('/roommate-connections',groupLimited,async(req,res)=>{
+  student.post('/roommate-connections',roommateLimited,async(req,res)=>{
     const input=parse(z.object({studentId:id,phaseId:id}).strict(),req.body)
     res.status(201).json(await db.$transaction(tx=>requestRoommateConnection(tx,actor(res.locals).id,input.studentId,input.phaseId)))
   })
-  student.post('/roommate-connections/:connectionId/:action',groupLimited,async(req,res)=>{
+  student.post('/roommate-connections/:connectionId/:action',roommateLimited,async(req,res)=>{
     const action=parse(z.enum(['accept','decline','cancel','remove']),req.params.action).toUpperCase() as 'ACCEPT'|'DECLINE'|'CANCEL'|'REMOVE'
     res.json(await db.$transaction(tx=>respondRoommateConnection(tx,actor(res.locals).id,parse(id,req.params.connectionId),action)))
   })
-  student.post('/roommate-blocks/:studentId',groupLimited,async(req,res)=>{
+  student.post('/roommate-blocks/:studentId',roommateLimited,async(req,res)=>{
     const input=parse(z.object({phaseId:id}).strict(),req.body)
     res.json(await db.$transaction(tx=>blockRoommate(tx,actor(res.locals).id,parse(id,req.params.studentId),input.phaseId)))
   })
-  student.post('/roommate-reports/:studentId',groupLimited,async(req,res)=>{
+  student.post('/roommate-reports/:studentId',roommateLimited,async(req,res)=>{
     const input=parse(z.object({phaseId:id,category:z.enum(['HARASSMENT','UNWANTED_CONTACT','MISUSE','OTHER']),details:z.string().trim().max(2000).optional()}).strict(),req.body)
     res.status(201).json(await db.$transaction(tx=>reportRoommate(tx,actor(res.locals).id,parse(id,req.params.studentId),input.phaseId,input)))
   })
@@ -1165,51 +1117,17 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
     res.json({items:student?await db.roommateReport.findMany({where:{reporterId:student.id},orderBy:{createdAt:'desc'},take:50,select:{id:true,category:true,status:true,createdAt:true}}):[]})
   })
   student.get('/feedback/stays',async(_req,res)=>res.json(await listFeedbackStays(db,actor(res.locals).id)))
-  student.put('/feedback/stays/:bookingId',groupLimited,async(req,res)=>{
+  student.put('/feedback/stays/:bookingId',roommateLimited,async(req,res)=>{
     const input=parse(feedbackInput,req.body)
     res.json(await db.$transaction(tx=>submitStayFeedback(tx,actor(res.locals).id,parse(id,req.params.bookingId),input)))
   })
-  student.post('/bookings/:bookingId/room-invitations', groupLimited, async (req, res) => {
+  student.post('/bookings/:bookingId/room-invitations', roommateLimited, async (req, res) => {
     const input = parse(z.object({ type: z.enum(['LINK','CODE','ROLL_NUMBER']), registrationNo: z.string().trim().max(40).optional() }).strict(), req.body)
     res.status(201).json(await write(tx => createRoomInvitation(tx, actor(res.locals).id, parse(bookingIdSchema, req.params.bookingId), input)))
   })
   student.get('/room-invitations/:token', async (req, res) => res.json(await previewRoomInvitation(db, parse(z.string().min(20).max(128), req.params.token), actor(res.locals).id)))
-  student.post('/room-invitations/:token/accept', groupLimited, async (req, res) => res.json(await write(tx => acceptRoomInvitation(tx, parse(z.string().min(20).max(128), req.params.token), actor(res.locals).id))))
+  student.post('/room-invitations/:token/accept', roommateLimited, async (req, res) => res.json(await write(tx => acceptRoomInvitation(tx, parse(z.string().min(20).max(128), req.params.token), actor(res.locals).id))))
   student.delete('/room-invitations/:invitationId', async (req, res) => res.json(await write(tx => revokeRoomInvitation(tx, parse(id, req.params.invitationId), actor(res.locals).id))))
-  student.post('/events/:id/groups', groupLimited, async (req, res) => {
-    res.status(201).json(await write(tx => createGroup(tx, parse(id, req.params.id), actor(res.locals).id, req.body)))
-  })
-  student.get('/events/:id/groups/current', async (req, res) => {
-    res.json({ membership: await currentGroup(db, parse(id, req.params.id), actor(res.locals).id) })
-  })
-  student.get('/events/:id/groups/invitations', async (req, res) => {
-    res.json({ items: await pendingInvitations(db, parse(id, req.params.id), actor(res.locals).id) })
-  })
-  student.post('/events/:id/groups/invitations/accept', groupLimited, async (req, res) => {
-    res.json(await write(tx => answerInvitation(tx, parse(id, req.params.id), actor(res.locals).id, req.body, true)))
-  })
-  student.post('/events/:id/groups/invitations/decline', groupLimited, async (req, res) => {
-    res.json(await write(tx => answerInvitation(tx, parse(id, req.params.id), actor(res.locals).id, req.body, false)))
-  })
-  student.post('/events/:id/groups/:groupId/invitations/roll-number', groupLimited, async (req, res) => {
-    res.status(201).json(await write(tx => inviteByRoll(tx, parse(id, req.params.id), parse(id, req.params.groupId), actor(res.locals).id, req.body)))
-  })
-  student.post('/events/:id/groups/:groupId/invitations/code', groupLimited, async (req, res) => {
-    res.status(201).json(await write(tx => createJoinCode(tx, parse(id, req.params.id), parse(id, req.params.groupId), actor(res.locals).id)))
-  })
-  student.post('/events/:id/groups/:groupId/invitations/link', groupLimited, async (req, res) => {
-    res.status(201).json(await write(tx => createJoinCode(tx, parse(id, req.params.id), parse(id, req.params.groupId), actor(res.locals).id, 'LINK')))
-  })
-  student.put('/events/:id/groups/:groupId/preferences', async (req, res) => {
-    res.json(await write(tx => setGroupPreferences(tx, parse(id, req.params.id), parse(id, req.params.groupId), actor(res.locals).id, req.body)))
-  })
-  student.post('/events/:id/groups/:groupId/proposals', (_req, _res) => { throw problem('Collective booking proposals are no longer supported. Each student books their own bed.', 410) })
-  student.get('/events/:id/groups/:groupId/recommendations', async (req, res) => {
-    res.json(await groupRecommendations(db, parse(id, req.params.id), parse(id, req.params.groupId), actor(res.locals).id))
-  })
-  student.post('/events/:id/groups/:groupId/proposals/:proposalId/consent', (_req, _res) => { throw problem('Collective booking consent is no longer supported. Use a room invitation and book your own bed.', 410) })
-  student.post('/events/:id/groups/:groupId/hold', (_req, _res) => { throw problem('Group holds are disabled. Each student must hold their own bed.', 410) })
-  student.post('/events/:id/groups/:groupId/confirm', (_req, _res) => { throw problem('Group confirmation is disabled. Each student must confirm their own reservation.', 410) })
   student.get('/events', async (req, res) => {
     const page = readPage(req.query)
     const userId = actor(res.locals).id
@@ -1306,7 +1224,7 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
     const staffProfile = await db.staffProfile.findUnique({ where: { userId: actor(res.locals).id }, select: { id: true } })
     if (!staffProfile) throw problem('Staff profile not found.', 403)
     const assignments = await db.counterStaffAssignment.findMany({
-      where: { staffId: staffProfile.id, canVerify: true, counter: { status: 'ACTIVE', phaseId: { not: null }, hostelId: { not: null } } },
+      where: { staffId: staffProfile.id, OR: [{ canVerify: true }, { canCheckIn: true }], counter: { status: 'ACTIVE', phaseId: { not: null }, hostelId: { not: null } } },
       select: { counter: { select: { id: true, phaseId: true, hostelId: true } } },
     })
     const scopes = assignments.flatMap(({ counter }) => counter.phaseId && counter.hostelId
@@ -1496,24 +1414,6 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
   const assignedScope = (hostelId: string): Prisma.ImmersionEventWhereInput => ({ managed: true, releasedAt: { not: null },
     allocations: { some: { active: true, bed: { room: { floor: { hostelId } } } } },
     status: { notIn: ['ARCHIVED','CANCELLED'] } })
-  staff.get('/groups', async (req, res) => {
-    const query = parse(pageSchema.extend({ eventId: id.optional() }).strict(), req.query)
-    const assigned = await staffHostel(db, actor(res.locals))
-    if (!assigned) { res.json(pageResult([], 0, query)); return }
-    const where: Prisma.RoommateGroupWhereInput = {
-      ...(query.eventId ? { eventId: query.eventId } : {}),
-      event: assignedScope(assigned),
-      bookings: { some: { bed: { room: { floor: { hostelId: assigned } } } } },
-    }
-    const [items,total] = await db.$transaction([
-      db.roommateGroup.findMany({ where, ...pagination(query), orderBy: [{ lastActivityAt: 'desc' }, { id: 'asc' }], select: {
-        id: true, eventId: true, name: true, category: true, status: true, event: { select: { name: true, startsAt: true, timezone: true } },
-        members: { where: { status: 'ACTIVE' }, select: { student: { select: { registrationNo: true, user: { select: { name: true } } } } } },
-        bookings: { where: { bed: { room: { floor: { hostelId: assigned } } } }, select: { status: true, bed: { select: groupBedSelect } } },
-      } }), db.roommateGroup.count({ where }),
-    ])
-    res.json(pageResult(items,total,query))
-  })
   staff.get('/events', async (req, res) => {
     const page = readPage(req.query)
     const assigned = await staffHostel(db, actor(res.locals))

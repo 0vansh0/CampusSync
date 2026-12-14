@@ -6,7 +6,7 @@ import { ErrorState } from '@/components/ui/surfaces'
 import { Data, human, number, time, useM3, useSave, type Event, type Page } from './common'
 
 type PhaseItem = { id: string; name: string; number?: number; status: string; timezone: string; accommodationStart: string; accommodationEnd: string; checkInOpen: string | null; checkInClose: string | null }
-type PhaseSummary = { id: string; summary?: { confirmed: number; attending: number; released: number; available: number; groups: number; waitlisted: number } }
+type PhaseSummary = { id: string; summary?: { confirmed: number; attending: number; released: number; available: number; waitlisted: number } }
 type ArrivalEvent = Event & { phases?: Array<PhaseItem & PhaseSummary> }
 type Counter = { id: string; code: string; name: string; status: string; location: string | null; capacityPerHour: number; phase?: { id: string; name: string } | null; _count?: { assignments: number } }
 type Slot = { id: string; startsAt: string; endsAt: string; capacity: number; status: string; phase: { id: string; name: string }; counter: { name: string } | null; _count: { reservations: number } }

@@ -30,7 +30,6 @@ const FeedbackAnalytics = lazy(() => import('@/features/immersion/roommate-exper
 const RoommateSafetyReports = lazy(() => import('@/features/immersion/roommate-experience').then(module => ({ default: module.RoommateSafetyReports })))
 const AccommodationRequestsPage = lazy(() => import('@/features/immersion/accommodation-requests').then(module => ({ default: module.AccommodationRequestsPage })))
 const AdminAccommodationRequestsPage = lazy(() => import('@/features/immersion/accommodation-requests').then(module => ({ default: module.AdminAccommodationRequestsPage })))
-const StaffGroups = lazy(() => import('@/features/immersion/groups-admin').then(module => ({ default: module.StaffGroups })))
 const ArrivalDesk = lazy(() => import('@/features/immersion/arrival-desk'))
 const CheckoutDesk = lazy(() => import('@/features/immersion/checkout').then(module => ({ default: module.CheckoutDesk })))
 const GateStaffMode = lazy(() => import('@/features/immersion/gate-operations').then(module => ({ default: module.GateStaffHome })))
@@ -41,6 +40,8 @@ const OperationsCentre = lazy(() => import('@/features/support').then(module => 
 const SupervisorOperationRecovery = lazy(() => import('@/features/immersion/supervisor-operation-recovery'))
 const AdminAuditPage = lazy(() => import('@/features/admin-audit').then(module => ({ default: module.AdminAuditPage })))
 const IntegrationsHealth = lazy(() => import('@/features/integrations-health'))
+const AdminPilotPage = lazy(() => import('@/features/admin-pilot'))
+const AdminGuidePage = lazy(() => import('@/features/admin-guide'))
 
 function SessionUnavailable() {
   const message = useSession(state => state.statusMessage)
@@ -83,11 +84,11 @@ export function App() {
       <Route path="accommodation/:hostelId" element={<Suspense fallback={<Loading />}><StudentAccommodationPage /></Suspense>} />
       <Route path="accommodation/:hostelId/rooms/:roomId" element={<Suspense fallback={<Loading />}><StudentAccommodationPage /></Suspense>} />
       <Route path="profile" element={<Suspense fallback={<Loading />}><ProfilePage /></Suspense>} />
-      <Route path="immersions" element={<Navigate to="/student" replace />} />
+      <Route path="immersions" element={<Suspense fallback={<Loading />}><PortalIndex /></Suspense>} />
       <Route path="roommates" element={<Suspense fallback={<Loading />}><MyRoommates /></Suspense>} />
       <Route path="feedback" element={<Suspense fallback={<Loading />}><StudentFeedback /></Suspense>} />
       <Route path="immersions/phase/:phaseId" element={<Suspense fallback={<Loading />}><StudentPhaseInventoryPage /></Suspense>} />
-      <Route path="immersions/:id" element={<Navigate to="/student" replace />} />
+      <Route path="immersions/:id" element={<Suspense fallback={<Loading />}><PortalDetails /></Suspense>} />
       <Route path="bookings" element={<Suspense fallback={<Loading />}><MyBookings /></Suspense>} />
       <Route path="stay/pass" element={<Suspense fallback={<Loading />}><MyBookings defaultView="passes" /></Suspense>} />
       <Route path="requests" element={<Suspense fallback={<Loading />}><AccommodationRequestsPage /></Suspense>} />
@@ -97,7 +98,7 @@ export function App() {
     <Route path="/admin" element={<Guard role="ADMIN" />}>
       <Route index element={<Suspense fallback={<Loading />}><DashboardPage role="ADMIN" /></Suspense>} />
       <Route path="profile" element={<Suspense fallback={<Loading />}><ProfilePage /></Suspense>} />
-      <Route path="groups" element={<Navigate to="/admin/immersions/groups" replace />} />
+      <Route path="import" element={<Navigate to="/admin/hostels/import" replace />} />
       <Route path="bookings" element={<Navigate to="/admin/immersions/bookings" replace />} />
       <Route path="hostels/*" element={<Suspense fallback={<Loading />}><InventoryRoutes /></Suspense>} />
       <Route path="students/*" element={<Suspense fallback={<Loading />}><StudentRoutes /></Suspense>} />
@@ -107,6 +108,8 @@ export function App() {
       <Route path="gate/recovery" element={<Suspense fallback={<Loading />}><SupervisorOperationRecovery /></Suspense>} />
       <Route path="audit" element={<Suspense fallback={<Loading />}><AdminAuditPage /></Suspense>} />
       <Route path="integrations" element={<Suspense fallback={<Loading />}><IntegrationsHealth /></Suspense>} />
+      <Route path="pilot" element={<Suspense fallback={<Loading />}><AdminPilotPage /></Suspense>} />
+      <Route path="guide" element={<Suspense fallback={<Loading />}><AdminGuidePage /></Suspense>} />
       <Route path="accommodation-requests" element={<Suspense fallback={<Loading />}><AdminAccommodationRequestsPage /></Suspense>} />
       <Route path="support" element={<Suspense fallback={<Loading />}><SupportCentre /></Suspense>} />
       <Route path="feedback" element={<Suspense fallback={<Loading />}><FeedbackAnalytics /></Suspense>} />
@@ -116,12 +119,14 @@ export function App() {
       <Route index element={<Navigate to="/staff/gate" replace />} />
       <Route path="gate" element={<Suspense fallback={<Loading />}><GateStaffMode /></Suspense>} />
       <Route path="gate/queue" element={<Suspense fallback={<Loading />}><GateSyncQueue /></Suspense>} />
+      <Route path="sync" element={<Navigate to="/staff/gate/queue" replace />} />
+      <Route path="scan" element={<Navigate to="/staff/check-in" replace />} />
+      <Route path="operations" element={<Navigate to="/staff/hostel" replace />} />
       <Route path="dashboard" element={<Suspense fallback={<Loading />}><DashboardPage role="STAFF" /></Suspense>} />
       <Route path="hostel" element={<Suspense fallback={<Loading />}><StaffInventory /></Suspense>} />
       <Route path="hostel/maintenance" element={<Suspense fallback={<Loading />}><StaffInventory maintenance /></Suspense>} />
       <Route path="immersions" element={<Suspense fallback={<Loading />}><PortalIndex staff /></Suspense>} />
       <Route path="immersions/:id" element={<Suspense fallback={<Loading />}><PortalDetails staff /></Suspense>} />
-      <Route path="groups" element={<Suspense fallback={<Loading />}><StaffGroups /></Suspense>} />
       <Route path="check-in" element={<Suspense fallback={<Loading />}><ArrivalDesk /></Suspense>} />
       <Route path="check-out" element={<Suspense fallback={<Loading />}><CheckoutDesk /></Suspense>} />
       <Route path="turnover" element={<Navigate to="/staff/check-out" replace />} />

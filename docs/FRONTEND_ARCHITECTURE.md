@@ -24,7 +24,7 @@ The web app uses Vite and React Router. The route tree lazy-loads landing, hoste
 
 ## Refactoring checkpoint
 
-The header and workspace use one title/navigation metadata module. An unused legacy admin overview implementation was removed, and its nearby unsafe rule formatting cast was replaced by checked `unknown` parsing. Milestone 11I.1 additionally separated student accommodation discovery and hold review, deferred Socket.IO loading until authentication, and split login/public from the authenticated workspace. Admin and student dashboard decomposition, feature API/query modules, reusable form patterns, centralized domain status definitions, and broader staff/admin decomposition remain incomplete. See `FRONTEND_REFACTORING.md` and `MILESTONE_11I_1_AUDIT.md`.
+The header and workspace use one title/navigation metadata module. An unused legacy admin overview implementation was removed, and its nearby unsafe rule formatting cast was replaced by checked `unknown` parsing. Milestone 11I.1 additionally separated student accommodation discovery and hold review, deferred Socket.IO loading until authentication, and split login/public from the authenticated workspace. Admin and student dashboard decomposition, feature API/query modules, reusable form patterns, centralized domain status definitions, and broader staff/admin decomposition remain incomplete. See `FRONTEND_REFACTORING.md` and `archive/MILESTONE_11I_1_AUDIT.md`.
 
 ## Milestone 11I.1 current route/data architecture
 

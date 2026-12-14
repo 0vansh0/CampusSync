@@ -37,7 +37,7 @@ Private staging runtime, production exposure, public deployment, registry public
 
 The current `ci.yml` trigger is scoped to pushes to and pull requests targeting the observed default branch `main`, plus manual dispatch. It now uses a fake loopback database URL, and its root unit suite does not require a database. The container image workflow was changed to manual-only so a source-only milestone does not start image builds. This supersedes the earlier trigger row above for `container-build`; that row records the previous configuration. The separate disposable integration workflow remains an isolated synthetic PostgreSQL job.
 
-Local validation passed YAML/policy checks and `npm test` (18 files / 79 tests). A direct Windows Prisma generation attempt failed on a locked query-engine DLL; root `npm ci`, lint, typecheck and build were not run due 0.67 GiB available RAM. No GitHub-hosted run was performed; CI architecture remains unverified on the hosted runner. See `CI_PIPELINE_ARCHITECTURE.md`, `CI_FAILURE_DIAGNOSTICS.md` and the source CI follow-up in `MILESTONE_12E_1A_AUDIT.md`.
+Local validation passed YAML/policy checks and `npm test` (18 files / 79 tests). A direct Windows Prisma generation attempt failed on a locked query-engine DLL; root `npm ci`, lint, typecheck and build were not run due 0.67 GiB available RAM. No GitHub-hosted run was performed; CI architecture remains unverified on the hosted runner. See `CI_PIPELINE_ARCHITECTURE.md`, `CI_FAILURE_DIAGNOSTICS.md` and the source CI follow-up in `archive/MILESTONE_12E_1A_AUDIT.md`.
 
 ## Hosted history correction — Milestone 12E.1B (2026-12-12)
 

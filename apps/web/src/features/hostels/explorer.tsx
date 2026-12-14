@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import * as Dialog from '@radix-ui/react-dialog'
 import { BedDouble, Pencil, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -36,20 +37,11 @@ export function Explorer({ hostelId, staff = false }: { hostelId: string; staff?
         <Field label="Effective status"><select className={selectClass} value={status} onChange={event => { setStatus(event.target.value); setPage(1) }}><option value="">All statuses</option>{['ACTIVE', 'MAINTENANCE', 'BLOCKED', 'ARCHIVED'].map(value => <option key={value} value={value}>{statusText[value]}</option>)}</select></Field>
       </div>
       <Dialog.Root open={!!selected} onOpenChange={open => { if (!open) setSelected(undefined) }}>
-        <Result<Page<Item>> path={'/rooms' + params({ hostelId, floorId: floor, q: search, capacity, effective: status, page, limit: 24 })}>{data => <>
-          {data.items.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-            {data.items.map(room =>
-              <button key={room.id} type="button" aria-haspopup="dialog" aria-expanded={selected?.id === room.id} onClick={event => {
-                selectedButton.current = event.currentTarget
-                setSelected(room)
-              }} className={'flex min-h-27 flex-col items-start justify-between gap-2 rounded-xl bg-white p-3.5 text-left hover:bg-blue-50/50 ' + (selected?.id === room.id ? 'border-2 border-blue-600' : 'border border-border')}>
-                <span className="w-full break-words text-lg font-semibold">{room.number}</span>
-                <span className="flex items-center gap-1.5 text-xs text-slate-600"><BedDouble size={15} aria-hidden="true" />{room.capacity} physical beds</span>
-                <Status value={room.effective} />
-              </button>)}
-          </div> : <Nothing text="No rooms match the selected floor and filters." />}
+        <Result<Page<Item>> path={'/rooms' + params({ hostelId, floorId: floor, q: search, capacity, effective: status, page, limit: 24 })}>{data => {
+          return <>
+          {data.items.length ? <VirtualRoomGrid items={data.items} selectedId={selected?.id} onSelect={(room, button) => { selectedButton.current = button; setSelected(room) }} /> : <Nothing text="No rooms match the selected floor and filters." />}
           <Pager {...data} onChange={setPage} />
-        </>}</Result>
+        </>}}</Result>
         {selected && <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-30 bg-slate-950/45" />
           <Dialog.Content onCloseAutoFocus={event => {
@@ -67,6 +59,26 @@ export function Explorer({ hostelId, staff = false }: { hostelId: string; staff?
       </Dialog.Root>
     </> : <Nothing text="Select a floor to view its rooms and inspect individual beds." />}
   </>
+}
+
+function VirtualRoomGrid({ items, selectedId, onSelect }: { items: Item[]; selectedId?: string; onSelect: (room: Item, button: HTMLButtonElement) => void }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const columns = useVirtualColumnCount()
+  const rowCount = Math.ceil(items.length / columns)
+  const virtualizer = useVirtualizer({ count: rowCount, getScrollElement: () => scrollRef.current, estimateSize: () => 150, overscan: 4 })
+  return <div ref={scrollRef} className="max-h-[42rem] overflow-y-auto"><div className="relative" style={{ height: virtualizer.getTotalSize() }}>{virtualizer.getVirtualItems().map(row => <div key={row.key} data-index={row.index} ref={virtualizer.measureElement} className="absolute left-0 top-0 grid w-full grid-cols-2 gap-3 pb-3 sm:grid-cols-3 xl:grid-cols-5" style={{ transform: `translateY(${row.start}px)` }}>{items.slice(row.index * columns, (row.index + 1) * columns).map(room => <button key={room.id} type="button" aria-haspopup="dialog" aria-expanded={selectedId === room.id} onClick={event => onSelect(room, event.currentTarget)} className={'flex min-h-27 flex-col items-start justify-between gap-2 rounded-xl bg-white p-3.5 text-left hover:bg-blue-50/50 ' + (selectedId === room.id ? 'border-2 border-blue-600' : 'border border-border')}><span className="w-full break-words text-lg font-semibold">{room.number}</span><span className="flex items-center gap-1.5 text-xs text-slate-600"><BedDouble size={15} aria-hidden="true" />{room.capacity} physical beds</span><Status value={room.effective} /></button>)}</div>)}</div></div>
+}
+
+function useVirtualColumnCount() {
+  const [columns, setColumns] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1280px)').matches ? 5 : typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches ? 3 : 2)
+  useEffect(() => {
+    const wide = window.matchMedia('(min-width: 1280px)')
+    const medium = window.matchMedia('(min-width: 640px)')
+    const update = () => setColumns(wide.matches ? 5 : medium.matches ? 3 : 2)
+    wide.addEventListener('change', update); medium.addEventListener('change', update)
+    return () => { wide.removeEventListener('change', update); medium.removeEventListener('change', update) }
+  }, [])
+  return columns
 }
 
 function RoomPanel({ id, base, staff }: { id: string; base: string; staff: boolean }) {

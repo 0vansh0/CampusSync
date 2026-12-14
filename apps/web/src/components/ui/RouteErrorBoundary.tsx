@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Button } from './button'
+import { reportPilotClientError } from '@/services/api'
 
 type Props = { children: ReactNode; title: string; message: string; retryLabel: string }
 type State = { error: Error | null }
@@ -12,6 +13,7 @@ export class RouteErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(_error: Error, _info: ErrorInfo) {
     // Deliberately do not log error details here; they can contain private route data.
+    reportPilotClientError()
   }
 
   render() {

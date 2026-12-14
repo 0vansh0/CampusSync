@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { useQuery } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Link } from 'react-router-dom'
@@ -69,11 +70,19 @@ export function StudentDirectory() {
   const [idOpen, setIdOpen] = useState(false)
   const [printRows, setPrintRows] = useState<DirectoryStudent[] | null>(null)
   const [printing, setPrinting] = useState(false)
+  const listRef = useRef<HTMLDivElement>(null)
   const reducedMotion = useReducedMotion()
   const userId = useSession(state => state.session?.user.id)
   const queryString = new URLSearchParams({ q: search, phase, category, page: String(page), limit: '25' }).toString()
   const query = useQuery({ queryKey: [userId, 'student-directory', queryString], queryFn: ({ signal }) => getData<StudentOverview>(`/admin/students/overview?${queryString}`, signal) })
   const data = query.data
+  const studentVirtualizer = useVirtualizer({
+    count: data?.students.length ?? 0,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => 104,
+    overscan: 8,
+    getItemKey: index => data?.students[index]?.id ?? index,
+  })
   const activeStudent = selected ?? data?.students[0] ?? null
   const enterMotion = reducedMotion ? {} : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { duration: .28 } }
   const printMode = (mode: 'roster' | 'id') => {
@@ -120,11 +129,11 @@ export function StudentDirectory() {
         <section className="rounded-3xl border border-white/80 bg-white/75 p-4 backdrop-blur-md sm:p-5"><div className="flex flex-wrap items-center gap-2"><label className="relative min-w-52 flex-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input aria-label="Search by name or roll number" placeholder="Name or roll number" value={search} onChange={event => setSearchFilter(event.target.value)} className="min-h-10 w-full rounded-full border border-slate-200 bg-white pl-9 pr-4 text-sm outline-none focus:border-blue-400" /></label>
           <div role="group" aria-label="Filter students by phase" className="flex gap-1 rounded-full border border-slate-200 bg-white p-1">{phaseTabs.map(tab => <button key={tab.value} type="button" aria-pressed={phase === tab.value} onClick={() => { setPhase(tab.value); setPage(1) }} className={`min-h-8 rounded-full px-3 text-xs font-medium ${phase === tab.value ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{tab.label}</button>)}</div>
           <div role="group" aria-label="Filter students by accommodation category" className="flex gap-1 rounded-full border border-slate-200 bg-white p-1">{categoryTabs.map(tab => <button key={tab.value} type="button" aria-pressed={category === tab.value} onClick={() => { setCategory(tab.value); setPage(1) }} className={`min-h-8 rounded-full px-3 text-xs font-medium ${category === tab.value ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{tab.label}</button>)}</div></div>
-          <div className="mt-4 space-y-2.5">{data.students.map(student => { const studentPhase = phaseFor(student); const current = student.id === activeStudent?.id; return <article key={student.id} className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 transition-colors ${current ? 'border-indigo-200 bg-white' : 'border-slate-100 bg-white/90 hover:bg-white'}`}>
+          <div ref={listRef} className="mt-4 max-h-[42rem] overflow-y-auto overscroll-contain"><div className="relative" style={{ height: studentVirtualizer.getTotalSize() }}>{studentVirtualizer.getVirtualItems().map(virtualRow => { const student = data.students[virtualRow.index]!; const studentPhase = phaseFor(student); const current = student.id === activeStudent?.id; return <article key={student.id} data-index={virtualRow.index} ref={studentVirtualizer.measureElement} className={`absolute left-0 top-0 flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 transition-colors ${current ? 'border-indigo-200 bg-white' : 'border-slate-100 bg-white/90 hover:bg-white'}`} style={{ transform: `translateY(${virtualRow.start}px)` }}>
             <div className="flex min-w-[220px] flex-1 items-center gap-3"><StudentPhoto student={student} /><div className="min-w-0"><Link to={`/admin/students/${student.id}`} className="block truncate text-sm font-semibold text-slate-900 hover:text-blue-700">{student.user.name}</Link><p className="mt-0.5 text-xs text-slate-500">{student.registrationNo}</p></div></div>
             <div className="flex min-w-[200px] flex-1 flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600"><span className="font-medium text-slate-800">{student.batch.programme.code} · {student.specializationCode ?? '—'}</span><span>Semester {student.semester?.ordinal ?? '—'}</span><span className="rounded-full bg-slate-100 px-2 py-1 font-medium">{categoryLabel(student.accommodationCategory)}</span><span className={`rounded-full px-2 py-1 font-semibold ${studentPhase ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-500'}`}>{phaseText(studentPhase)}</span><span className={`rounded-full px-2 py-1 font-medium ${student.verification === 'VERIFIED' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{student.verification === 'VERIFIED' ? 'Verified' : student.verification}</span></div>
             <div className="ml-auto flex items-center gap-1.5"><button type="button" onClick={() => { setSelected(student); setIdOpen(true) }} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700"><IdCard size={15} />Open ID</button><Link to={`/admin/students/${student.id}`} aria-label={`Open ${student.user.name}'s profile`} className="grid size-9 place-items-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900"><ArrowUpRight size={16} /></Link></div>
-          </article> })}{!data.students.length && <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 px-4 py-10 text-center text-sm text-slate-500">No students match these filters.</div>}</div>
+          </article> })}{!data.students.length && <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 px-4 py-10 text-center text-sm text-slate-500">No students match these filters.</div>}</div></div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-4 text-sm text-slate-500"><span>{data.pagination.total ? `${number.format((page - 1) * data.pagination.limit + 1)}–${number.format(Math.min(page * data.pagination.limit, data.pagination.total))} of ${number.format(data.pagination.total)}` : '0 students'}</span><div className="flex items-center gap-2"><button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage(value => Math.max(1, value - 1))} className="grid size-9 place-items-center rounded-full border border-slate-200 bg-white disabled:opacity-40"><ChevronLeft size={17} /></button><span className="min-w-16 text-center text-xs">Page {page} of {Math.max(data.pagination.pages, 1)}</span><button type="button" aria-label="Next page" disabled={page >= data.pagination.pages} onClick={() => setPage(value => value + 1)} className="grid size-9 place-items-center rounded-full border border-slate-200 bg-white disabled:opacity-40"><ChevronRight size={17} /></button></div></div>
         </section>
       </div>

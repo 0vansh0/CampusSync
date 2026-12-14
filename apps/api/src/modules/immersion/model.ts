@@ -23,7 +23,7 @@ const rule = z.object({ count: z.number().int().min(0).max(30000).optional(), pe
   .refine(value => (value.count === undefined) !== (value.percent === undefined), 'Specify exactly one count or percentage')
 export const policySchema = z.object({
   mode: z.enum(['FIRST_COME','BATCH_PRIORITY','PREFERENCE']).default('FIRST_COME'),
-  individual: z.boolean().default(true), groups: z.boolean().default(false),
+  individual: z.literal(true).default(true),
   roommateInvitationsEnabled: z.boolean().default(true),
   invitationExpirationMinutes: z.number().int().min(5).max(10080).default(60),
   maxPendingInvitations: z.number().int().min(1).max(20).default(5),
@@ -31,7 +31,6 @@ export const policySchema = z.object({
   crossBatchRoommates: z.boolean().default(true),
   temporaryRoommatePriorityEnabled: z.boolean().default(false),
   priorityClaimMinutes: z.number().int().min(5).max(60).default(10),
-  maxGroupSize: z.number().int().min(2).max(32).default(6),
   maxActive: z.number().int().min(1).max(5).default(1),
   roomCapacities: z.array(z.number().int().min(1).max(32)).max(32).default([]),
   hostelIds: z.array(id).max(100).default([]),

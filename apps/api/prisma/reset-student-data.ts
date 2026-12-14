@@ -72,8 +72,7 @@ const countModels = [
   'user','studentProfile','studentAcademicHistory','studentImport','refreshSession','notification','scheduledJob',
   'immersionEligibility','immersionRegistration','phaseEligibility','phaseRegistration','studentBooking','studentBookingHistory',
   'digitalAllotmentPass','arrivalSlotReservation','arrivalDelay','physicalAdmission','checkoutRequest','checkoutRecord',
-  'lateDepartureRequest','keyCustody','keyReturnEvent','roommateGroup','groupMembership','groupInvitation','roomInvitation',
-  'roommateGroupPreference','groupBookingProposal','proposedBedAssignment','groupBookingConsent','bookingWaitlistEntry',
+  'lateDepartureRequest','keyCustody','keyReturnEvent','roomInvitation','bookingWaitlistEntry',
   'assistanceCase','supportTicket','supportMessage','supportTicketHistory','housekeepingTask','turnoverTask','roomConditionReport',
   'roomReadiness','turnoverPlan','maintenance','immersionEvent','immersionPhase','immersionBatch','immersionBedAllocation',
   'phaseBedAllocation','bookingPolicy','bookingWindow','announcement','immersionCommand','arrivalSlot','departureSlot','bedReservation','inventoryOperation',
@@ -136,7 +135,7 @@ async function runReset() {
     const deleteWhere = async (model: string, where: unknown) => (tx[model as keyof typeof tx] as unknown as { deleteMany(args: { where: unknown }): Promise<{ count: number }> }).deleteMany({ where })
 
     // Remove record leaves before their restricting parents. All these are synthetic demo transactions.
-    for (const model of ['arrivalDelay','checkoutRecord','checkoutRequest','lateDepartureRequest','keyReturnEvent','keyCustody','physicalAdmission','digitalAllotmentPass','arrivalSlotReservation','assistanceCase','supportMessage','supportTicketHistory','supportTicket','roomInvitation','bookingWaitlistEntry','groupInvitation','groupMembership','roommateGroupPreference','studentBookingHistory','studentBooking','groupBookingConsent','proposedBedAssignment','groupBookingProposal','roommateGroup']) {
+    for (const model of ['arrivalDelay','checkoutRecord','checkoutRequest','lateDepartureRequest','keyReturnEvent','keyCustody','physicalAdmission','digitalAllotmentPass','arrivalSlotReservation','assistanceCase','supportMessage','supportTicketHistory','supportTicket','roomInvitation','bookingWaitlistEntry','studentBookingHistory','studentBooking']) {
       await deleteAll(model)
     }
     await deleteAll('phaseEligibility'); await deleteAll('phaseRegistration'); await deleteAll('immersionEligibility'); await deleteAll('immersionRegistration')

@@ -14,6 +14,7 @@ import { createImmersions } from './modules/immersion/router.js'
 import { createSupport } from './modules/support.js'
 import { createAssistant } from './modules/assistant/router.js'
 import { observabilitySnapshot } from './modules/observability/metrics.js'
+import { createPilot } from './modules/pilot.js'
 
 async function bounded<T>(work: Promise<T>, timeoutMs = 1_500): Promise<T> {
   let timer: NodeJS.Timeout | undefined
@@ -157,6 +158,7 @@ export function createApp(db: PrismaClient, config: Config) {
   app.use('/api/support', createSupport(db, auth))
   app.use(express.json({ limit: '12kb' }))
   app.use('/api/assistant', createAssistant(db, auth))
+  app.use('/api', createPilot(db, auth))
   app.use('/api/auth', auth.router)
   app.use('/api', createWorkspace(db, auth))
   app.use((_request, _response, next) => next(new ApiError(404, 'NOT_FOUND', 'This endpoint does not exist.')))

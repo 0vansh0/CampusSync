@@ -62,7 +62,7 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
     const allocationWhere: Prisma.PhaseBedAllocationWhereInput = { active: true, phaseId: phase?.id, ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : {}) }
     const bookingWhere: Prisma.StudentBookingWhereInput = { status: { in: ['HOLD','CONFIRMED'] }, cancelledAt: null, ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : {}) }
     const admissionWhere: Prisma.PhysicalAdmissionWhereInput = { state: 'CHECKED_IN', ...(phase ? { booking: { phaseId: phase.id } } : {}), ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : {}) }
-    const [eligibleRows, attendance, accommodationRequests, releasedBedRows, confirmed, holds, waitlisted, reserves, individual, group, expectedArrivals, occupied, checkedIn, checkedOut, outstandingKeys, housekeepingTotal, housekeepingDone, readiness, maintenance, assistance, tickets, assignedStaff] = await Promise.all([
+    const [eligibleRows, attendance, accommodationRequests, releasedBedRows, confirmed, holds, waitlisted, reserves, expectedArrivals, occupied, checkedIn, checkedOut, outstandingKeys, housekeepingTotal, housekeepingDone, readiness, maintenance, assistance, tickets, assignedStaff] = await Promise.all([
       db.phaseEligibility.findMany({ where: { state: { in: ['ELIGIBLE','MANUALLY_APPROVED'] }, ...(phase ? { phaseId: phase.id } : {}) }, distinct: ['studentId'], select: { studentId: true } }),
       db.phaseRegistration.count({ where: { attendance: 'ATTENDING', ...(phase ? { phaseId: phase.id } : {}) } }),
       db.phaseRegistration.count({ where: { accommodation: true, ...(phase ? { phaseId: phase.id } : {}) } }),
@@ -71,8 +71,6 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
       db.studentBooking.count({ where: { ...bookingWhere, status: 'HOLD', holdExpiresAt: { gt: now } } }),
       db.bookingWaitlistEntry.count({ where: { removedAt: null, ...(phase ? { phaseId: phase.id } : {}) } }),
       db.phaseBedAllocation.count({ where: { ...allocationWhere, pool: { not: 'GENERAL' } } }),
-      db.studentBooking.count({ where: { ...bookingWhere, status: 'CONFIRMED', groupId: null } }),
-      db.studentBooking.count({ where: { ...bookingWhere, status: 'CONFIRMED', groupId: { not: null } } }),
       db.arrivalSlotReservation.count({ where: { cancelledAt: null, slot: { startsAt: { gte: now }, ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}) } } }),
       db.physicalAdmission.count({ where: admissionWhere }),
       db.physicalAdmission.count({ where: { state: 'CHECKED_IN', checkedInAt: { not: null }, ...(phase ? { booking: { phaseId: phase.id } } : {}), ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : {}) } }),
@@ -89,8 +87,8 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
     const openMaintenanceTasks = await db.maintenanceTask.count({ where: { status: { notIn: ['RESOLVED','CANCELLED'] }, ticket: { ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}) } } })
     res.json({ scope: { phaseId: phase?.id ?? null, eventId: phase?.eventId ?? null, hostelId: query.hostelId ?? null },
       metrics: { eligibleStudents: eligibleRows.length, confirmedAttendance: attendance, accommodationRequests, releasedPhysicalBeds: releasedBedRows.length,
-        confirmedReservations: confirmed, activeHolds: holds, waitlistedStudents: waitlisted, protectedReserveBeds: reserves, individualBookings: individual,
-        groupMemberBookings: group, expectedArrivals: expectedArrivals, physicalOccupancy: occupied, completedCheckIns: checkedIn,
+        confirmedReservations: confirmed, activeHolds: holds, waitlistedStudents: waitlisted, protectedReserveBeds: reserves,
+        expectedArrivals: expectedArrivals, physicalOccupancy: occupied, completedCheckIns: checkedIn,
         completedCheckouts: checkedOut, outstandingKeyCustody: outstandingKeys, housekeepingOpen: housekeepingTotal, housekeepingCompleted: housekeepingDone,
         roomsMarkedReady: readiness, activeMaintenanceRestrictions: maintenance, maintenanceTasksOpen: openMaintenanceTasks, openAssistanceCases: assistance, openSupportTickets: tickets, assignedStaff },
       calculationNote: 'A selected phase is the authoritative unit. Institute-wide student counts are distinct across phases; registration and booking totals are phase records and can include the same student in multiple phases. Released physical beds are distinct within the selected scope.' })

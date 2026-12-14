@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import { Bot, Expand, Minimize2, Send, Trash2, X } from 'lucide-react'
 import type { Identity, Role } from '@campussync/shared'
 import { askAssistant, createAssistantConversation, getLatestAssistantConversation, removeAssistantConversation, sendAssistantConversationMessage, type AssistantLocale, type AssistantReply } from '@/services/assistant'
+import { useAssistantState } from './state'
 
 type Entry = { id: string; kind: 'user' | 'assistant'; text: string; reply?: AssistantReply }
 
@@ -19,7 +21,9 @@ function timeLabel(value: string, locale: AssistantLocale) {
 
 export function AssistantDock({ user }: { user: Identity }) {
   const [locale, setLocale] = useState<AssistantLocale>('en')
-  const [open, setOpen] = useState(false)
+  const open = useAssistantState(state => state.isOpen)
+  const setOpen = useAssistantState(state => state.setOpen)
+  const reduceMotion = useReducedMotion()
   const [expanded, setExpanded] = useState(false)
   const [draft, setDraft] = useState('')
   const [entries, setEntries] = useState<Entry[]>([])
@@ -32,6 +36,8 @@ export function AssistantDock({ user }: { user: Identity }) {
   const requestRef = useRef<AbortController | null>(null)
   const labels = copy[locale] as typeof copy.en
   const suggestions = labels.prompt(user.role)
+
+  useEffect(() => () => setOpen(false), [setOpen, user.id, user.role])
 
   useEffect(() => {
     if (!open) return
@@ -105,9 +111,8 @@ export function AssistantDock({ user }: { user: Identity }) {
     } catch { setError(labels.error) }
   }
 
-  return <>
-    {!open && <button type="button" onClick={() => setOpen(true)} aria-label={labels.title(user.role)} className="fixed bottom-20 right-4 z-[60] flex min-h-12 items-center gap-2 rounded-xl bg-[#03326E] px-4 text-sm font-semibold text-white shadow-lg hover:bg-[#052a59] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 sm:bottom-5 sm:right-5"><Bot size={19}/><span>{labels.title(user.role)}</span></button>}
-    {open && <section aria-labelledby="campussync-assistant-title" className={`fixed z-[70] flex flex-col overflow-hidden border border-slate-200 bg-white shadow-2xl ${expanded ? 'inset-0 rounded-none sm:inset-x-8 sm:inset-y-8 sm:rounded-2xl' : 'inset-0 rounded-none sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[min(680px,calc(100vh-3rem))] sm:w-[min(420px,calc(100vw-2rem))] sm:rounded-2xl'}`}>
+  return <AnimatePresence>
+    {open && <motion.section aria-labelledby="campussync-assistant-title" initial={reduceMotion ? false : { opacity: 0, y: -8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reduceMotion ? undefined : { opacity: 0, y: -8, scale: 0.98 }} transition={{ duration: reduceMotion ? 0 : 0.2 }} className={`fixed z-[95] flex h-[min(680px,calc(100vh-6.5rem))] max-h-[calc(100vh-6.5rem)] flex-col overflow-hidden border border-slate-200 bg-white shadow-2xl ${expanded ? 'inset-0 rounded-none sm:inset-x-8 sm:inset-y-8 sm:rounded-2xl' : 'right-5 top-20 w-[calc(100vw-2.5rem)] rounded-2xl sm:w-[400px]'}`}>
       <header className="flex items-center gap-3 border-b border-slate-200 bg-[#03326E] px-4 py-3 text-white">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/15"><Bot size={20}/></span>
         <div className="min-w-0 flex-1"><h2 id="campussync-assistant-title" className="truncate text-sm font-semibold">{labels.title(user.role)}</h2><p className="text-xs text-blue-100">{labels.unavailable(user.role)}</p></div>
@@ -141,6 +146,6 @@ export function AssistantDock({ user }: { user: Identity }) {
           <button type="submit" disabled={pending || !draft.trim()} aria-label={labels.send} className="grid size-11 shrink-0 place-items-center rounded-lg bg-[#03326E] text-white hover:bg-[#052a59] disabled:cursor-not-allowed disabled:bg-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-2"><Send size={18}/></button></div>
         <p className="mt-2 text-center text-[11px] leading-4 text-slate-500">{labels.empty}</p>
       </form>
-    </section>}
-  </>
+    </motion.section>}
+  </AnimatePresence>
 }

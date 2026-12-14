@@ -37,4 +37,4 @@ No enforced CSP or HSTS was added without an actual browser/runtime policy revie
 
 ## Validation boundary
 
-The Nginx image was not built, and `nginx -t`, response-header inspection, TLS negotiation, SPA/API behavior, WebSocket handshake, size/timeouts, and cache behavior were not executed. Compose parsing and source/diff checks are recorded in `MILESTONE_12D_2_AUDIT.md` only if actually run. Do not treat this file as runtime proof.
+The Nginx image was not built, and `nginx -t`, response-header inspection, TLS negotiation, SPA/API behavior, WebSocket handshake, size/timeouts, and cache behavior were not executed. Compose parsing and source/diff checks are recorded in `archive/MILESTONE_12D_2_AUDIT.md` only if actually run. Do not treat this file as runtime proof.

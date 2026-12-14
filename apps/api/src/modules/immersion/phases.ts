@@ -10,8 +10,6 @@ const schedule = z.object({
   accommodationEnd: instant,
   bookingOpen: instant.nullable().optional(),
   bookingClose: instant.nullable().optional(),
-  groupOpen: instant.nullable().optional(),
-  groupClose: instant.nullable().optional(),
   registrationOpen: instant.nullable().optional(),
   registrationDeadline: instant.nullable().optional(),
   checkInOpen: instant.nullable().optional(),
@@ -21,7 +19,7 @@ const schedule = z.object({
 }).strict().superRefine((value, ctx) => {
   const dates = Object.fromEntries(Object.entries(value).map(([key, raw]) => [key, raw ? new Date(raw) : null])) as Record<string, Date | null>
   if (dates.accommodationStart! >= dates.accommodationEnd!) ctx.addIssue({ code: 'custom', path: ['accommodationEnd'], message: 'Accommodation must end after it starts.' })
-  for (const prefix of ['booking','group','checkIn'] as const) {
+  for (const prefix of ['booking','checkIn'] as const) {
     const start = dates[prefix + 'Open']
     const end = dates[prefix + 'Close']
     if (!!start !== !!end || (start && end && start >= end)) ctx.addIssue({ code: 'custom', path: [prefix + 'Close'], message: `${prefix} window needs a start before its end.` })
@@ -58,8 +56,6 @@ export async function createPhase(db: Prisma.TransactionClient, eventId: string,
     accommodationStart: new Date(input.schedule.accommodationStart), accommodationEnd: new Date(input.schedule.accommodationEnd),
     bookingOpen: input.schedule.bookingOpen ? new Date(input.schedule.bookingOpen) : null,
     bookingClose: input.schedule.bookingClose ? new Date(input.schedule.bookingClose) : null,
-    groupOpen: input.schedule.groupOpen ? new Date(input.schedule.groupOpen) : null,
-    groupClose: input.schedule.groupClose ? new Date(input.schedule.groupClose) : null,
     registrationOpen: input.schedule.registrationOpen ? new Date(input.schedule.registrationOpen) : null,
     registrationDeadline: input.schedule.registrationDeadline ? new Date(input.schedule.registrationDeadline) : null,
     checkInOpen: input.schedule.checkInOpen ? new Date(input.schedule.checkInOpen) : null,
@@ -90,8 +86,6 @@ export async function updatePhase(db: Prisma.TransactionClient, phaseId: string,
       accommodationStart: new Date(scheduleInput.accommodationStart), accommodationEnd: new Date(scheduleInput.accommodationEnd),
       bookingOpen: scheduleInput.bookingOpen ? new Date(scheduleInput.bookingOpen) : null,
       bookingClose: scheduleInput.bookingClose ? new Date(scheduleInput.bookingClose) : null,
-      groupOpen: scheduleInput.groupOpen ? new Date(scheduleInput.groupOpen) : null,
-      groupClose: scheduleInput.groupClose ? new Date(scheduleInput.groupClose) : null,
       registrationOpen: scheduleInput.registrationOpen ? new Date(scheduleInput.registrationOpen) : null,
       registrationDeadline: scheduleInput.registrationDeadline ? new Date(scheduleInput.registrationDeadline) : null,
       checkInOpen: scheduleInput.checkInOpen ? new Date(scheduleInput.checkInOpen) : null,

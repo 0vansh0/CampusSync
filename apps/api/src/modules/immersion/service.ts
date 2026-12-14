@@ -203,29 +203,12 @@ export async function dispatchJobs(db: Db, now = businessNow()) {
         key: 'waitlist-offer-reminder:' + offer.id, title: 'Waitlist offer expires soon', body: `Your ${offer.phase.name} offer expires at ${offer.expiresAt.toISOString()}. Review it before then.` }], skipDuplicates: true })
     }
     if (payload.kind === 'room-swap-expire' && payload.requestId) await expireRoomSwap(db, payload.requestId, now)
-    if (payload.kind === 'group-invitation-expire' && payload.invitationId) {
-      await db.groupInvitation.updateMany({ where: { id: payload.invitationId, status: 'PENDING', expiresAt: { lte: now } }, data: { status: 'EXPIRED' } })
-    }
     if (payload.kind === 'booking-hold-expire' && payload.bookingId) {
-      const booking = await db.studentBooking.findUnique({ where: { id: payload.bookingId }, select: { groupId: true, proposalId: true, phaseId: true } })
-      if (booking?.groupId && booking.proposalId) {
-        const expiredRows = await db.studentBooking.findMany({ where: { groupId: booking.groupId, proposalId: booking.proposalId, status: 'HOLD', holdExpiresAt: { lte: now } }, select: { id: true } })
-        if (expiredRows.length) {
-          await db.studentBooking.updateMany({ where: { id: { in: expiredRows.map(row => row.id) }, status: 'HOLD' }, data: { status: 'EXPIRED' } })
-          await db.studentBookingHistory.createMany({ data: expiredRows.map(row => ({ bookingId: row.id, from: 'HOLD' as const, to: 'EXPIRED' as const, reason: 'Group hold expiration' })) })
-          await db.scheduledJob.updateMany({ where: { eventId: job.eventId, key: { in: expiredRows.map(row => 'booking-hold:' + row.id) }, doneAt: null }, data: { doneAt: now } })
-        }
-        const remaining = await db.studentBooking.count({ where: { groupId: booking.groupId, proposalId: booking.proposalId, status: 'HOLD', holdExpiresAt: { gt: now } } })
-        if (!remaining) {
-          await db.groupBookingProposal.updateMany({ where: { id: booking.proposalId, status: 'HOLD_ACTIVE' }, data: { status: 'READY_FOR_HOLD' } })
-          await db.roommateGroup.updateMany({ where: { id: booking.groupId, status: 'BOOKING_IN_PROGRESS' }, data: { status: 'READY', lastActivityAt: now } })
-        }
-      } else {
-        const expired = await db.studentBooking.updateMany({ where: { id: payload.bookingId, status: 'HOLD', holdExpiresAt: { lte: now } }, data: { status: 'EXPIRED' } })
-        if (expired.count) {
-          await db.studentBookingHistory.create({ data: { bookingId: payload.bookingId, from: 'HOLD', to: 'EXPIRED', reason: 'Hold expiration' } })
-          if (booking?.phaseId) await offerNextPhaseWaitlist(db, booking.phaseId, now)
-        }
+      const booking = await db.studentBooking.findUnique({ where: { id: payload.bookingId }, select: { phaseId: true } })
+      const expired = await db.studentBooking.updateMany({ where: { id: payload.bookingId, status: 'HOLD', holdExpiresAt: { lte: now } }, data: { status: 'EXPIRED' } })
+      if (expired.count) {
+        await db.studentBookingHistory.create({ data: { bookingId: payload.bookingId, from: 'HOLD', to: 'EXPIRED', reason: 'Hold expiration' } })
+        if (booking?.phaseId) await offerNextPhaseWaitlist(db, booking.phaseId, now)
       }
     }
     const target = automaticTarget(event, now)

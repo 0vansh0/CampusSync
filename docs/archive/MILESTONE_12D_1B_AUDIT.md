@@ -13,7 +13,7 @@
 
 ## Prisma failure diagnosis and recovery
 
-The failing EPERM attempted to rename the Prisma engine DLL in `E:\CampusSync\node_modules\.prisma\client`. PID 4304 was the repository's API process and had that exact DLL loaded; PID 8216 was its watch parent. Only those two CampusSync API processes were stopped. Prisma generation then succeeded. No antivirus evidence was found and no broad process termination, dependency reinstall or lockfile change was performed. See [`PRISMA_WINDOWS_BUILD_FIX.md`](PRISMA_WINDOWS_BUILD_FIX.md).
+The failing EPERM attempted to rename the Prisma engine DLL in `E:\CampusSync\node_modules\.prisma\client`. PID 4304 was the repository's API process and had that exact DLL loaded; PID 8216 was its watch parent. Only those two CampusSync API processes were stopped. Prisma generation then succeeded. No antivirus evidence was found and no broad process termination, dependency reinstall or lockfile change was performed. See [`PRISMA_WINDOWS_BUILD_FIX.md`](../PRISMA_WINDOWS_BUILD_FIX.md).
 
 ## Actual checks
 
@@ -39,11 +39,11 @@ The web dist contains the worker script, offline HTML, manifest and icons. This 
 - Containerized booking, realtime browser, Service Worker and private attachment checks: **NOT RUN**.
 - Image scan/SBOM: **NOT RUN**. Docker Scout exists but there is no new image to scan; Trivy/Grype were not installed.
 
-The final host headroom was ~0.60 GiB against a ~3.5 GiB Docker memory allocation. Image build is therefore deferred to an isolated Linux host; the build procedure is documented in [`CONTAINER_BUILD_REPORT.md`](CONTAINER_BUILD_REPORT.md). The full service stack was not started. AUTHZ-01 and DEP-01 remain open and the 12C.8 staging application-exposure gate remains conditional. No main or persistent QA database was targeted.
+The final host headroom was ~0.60 GiB against a ~3.5 GiB Docker memory allocation. Image build is therefore deferred to an isolated Linux host; the build procedure is documented in [`CONTAINER_BUILD_REPORT.md`](../CONTAINER_BUILD_REPORT.md). The full service stack was not started. AUTHZ-01 and DEP-01 remain open and the 12C.8 staging application-exposure gate remains conditional. No main or persistent QA database was targeted.
 
 ## Database and worker integrity status
 
-Role design was reviewed statically; no login/privilege checks or migration execution were performed. See [`DATABASE_ROLE_VERIFICATION.md`](DATABASE_ROLE_VERIFICATION.md). Worker lease recovery is not runtime evidence; no fencing or exactly-once guarantee is claimed. See [`WORKER_LEASE_RECOVERY_TESTS.md`](WORKER_LEASE_RECOVERY_TESTS.md). CONTAINER-01 remains OPEN. No unrelated blocker is closed.
+Role design was reviewed statically; no login/privilege checks or migration execution were performed. See [`DATABASE_ROLE_VERIFICATION.md`](../DATABASE_ROLE_VERIFICATION.md). Worker lease recovery is not runtime evidence; no fencing or exactly-once guarantee is claimed. See [`WORKER_LEASE_RECOVERY_TESTS.md`](../WORKER_LEASE_RECOVERY_TESTS.md). CONTAINER-01 remains OPEN. No unrelated blocker is closed.
 
 ## Isolated Linux source/build procedure
 

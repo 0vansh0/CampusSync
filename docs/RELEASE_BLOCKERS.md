@@ -20,7 +20,7 @@ No confirmed P0 exploit was found in this bounded audit. Several P1 entries are 
 
 | ID | Severity | New evidence | Status |
 |---|---|---|---|
-| SIM-01 | P1 | Persistent QA census changed during guarded suites: +1 student, +2 hostels, +309 rooms, +1,021 beds, +7 booking rows, +3 invitations/passes, +1 phase. Shared fixtures were not isolated/cleaned per test run. | Per-run DB/role/volume isolation; two auth runs with identical full model census and verified cleanup; auth/inventory/immersion/realtime integration suites executed against disposable targets; authenticated browser smoke passed; manual QA census unchanged. See `MILESTONE_12C_1_AUDIT.md`. | RESOLVED AND VERIFIED — SIM-01 only |
+| SIM-01 | P1 | Persistent QA census changed during guarded suites: +1 student, +2 hostels, +309 rooms, +1,021 beds, +7 booking rows, +3 invitations/passes, +1 phase. Shared fixtures were not isolated/cleaned per test run. | Per-run DB/role/volume isolation; two auth runs with identical full model census and verified cleanup; auth/inventory/immersion/realtime integration suites executed against disposable targets; authenticated browser smoke passed; manual QA census unchanged. See `archive/MILESTONE_12C_1_AUDIT.md`. | RESOLVED AND VERIFIED — SIM-01 only |
 | OPS-01 | P1 | Final synthetic QA census has 0 admissions and 0 custody records. | OPEN — no physical workflow was executed |
 | RTA-01 | P1 | Re-ran outbox rollback 1/1 only; browser propagation still not tested. | OPEN |
 | TX-01 | P1 | Re-ran database booking/hold subset successfully; full exception/turnover races remain absent. | OPEN |
@@ -28,7 +28,7 @@ No confirmed P0 exploit was found in this bounded audit. Several P1 entries are 
 | OFF-01 | P1 | No full issued offline pass revoke/replace/account-switch browser scenario. | OPEN |
 | A11Y-01 | P2 | Reproduced 4 Playwright failures (6/10 pass). | OPEN |
 
-Detailed evidence: `MILESTONE_12B_E2E_REPORT.md`, `SIMULATION_DATASET_MANIFEST.md`, `SIMULATION_DEFECT_REGISTER.md`, and `FINAL_DATA_RECONCILIATION.md`.
+Detailed evidence: `archive/MILESTONE_12B_E2E_REPORT.md`, `SIMULATION_DATASET_MANIFEST.md`, `SIMULATION_DEFECT_REGISTER.md`, and `FINAL_DATA_RECONCILIATION.md`.
 
 ## Milestone 12C.3B current status — 2026-12-10
 
@@ -53,7 +53,7 @@ Detailed evidence: `MILESTONE_12B_E2E_REPORT.md`, `SIMULATION_DATASET_MANIFEST.m
 | RTA-01 | P1 | No concurrent socket/browser propagation scenario or propagation latency measurement was run in 12C. | OPEN |
 | SIM-01 | P1 | QA census remained at 1008 students, 14 hostels, 2167 rooms, 6753 beds, 58 bookings, 27 invitations, 27 passes, 0 admissions and 0 custody rows. Existing synthetic artifact accumulation remains. A prior active hold expired while API worker was running (1 to 0); no booking count changed. | OPEN — fixture lifecycle not clean |
 
-12C executed only the guarded inventory query benchmark (transaction rolled back), a 10-session/200-read bounded smoke, QA identity checks and root production build. It did not execute stress, spike, soak, mixed-role, socket scalability, physical operations, or broad concurrency scenarios. See `LOAD_TEST_REPORT.md`, `PERFORMANCE_BASELINE.md`, and `MILESTONE_12C_AUDIT.md`. The overall assessment remains **C — BLOCKED**; no P0/P1 integrity defect was observed by these read/query tests, and they do not close existing P1 evidence blockers.
+12C executed only the guarded inventory query benchmark (transaction rolled back), a 10-session/200-read bounded smoke, QA identity checks and root production build. It did not execute stress, spike, soak, mixed-role, socket scalability, physical operations, or broad concurrency scenarios. See `LOAD_TEST_REPORT.md`, `PERFORMANCE_BASELINE.md`, and `archive/MILESTONE_12C_AUDIT.md`. The overall assessment remains **C — BLOCKED**; no P0/P1 integrity defect was observed by these read/query tests, and they do not close existing P1 evidence blockers.
 
 ## Milestone 12C.2 update (2026-12-10)
 
@@ -71,7 +71,7 @@ Detailed evidence: `MILESTONE_12B_E2E_REPORT.md`, `SIMULATION_DATASET_MANIFEST.m
 | OPS-02 | `dd0401325244`: committed admission reconciled through authorized supervisor API after assignment revocation; staff lookup/new action denied; committed DB result and supervisor audit verified. UI workflow and uncommitted recovery remain untested. | OPEN — API recovery verified; workflow evidence incomplete |
 | AUTHZ-01 / DEP-01 / RTA-01 | No new closure evidence in 12C.4; preserve statuses from 12C.2/12C.3B. | OPEN |
 
-12C.4 corrections: readiness input now requires and authorizes `counterId`; key issuance uses transaction-scoped advisory locks with the correct Prisma raw-query API. Final tests verify readiness scope, admission rejection/commit race, committed supervisor recovery, key issue/return and checkout. Root lint, typecheck, 74/74 unit tests and production build passed. Details: `MILESTONE_12C_4_AUDIT.md`.
+12C.4 corrections: readiness input now requires and authorizes `counterId`; key issuance uses transaction-scoped advisory locks with the correct Prisma raw-query API. Final tests verify readiness scope, admission rejection/commit race, committed supervisor recovery, key issue/return and checkout. Root lint, typecheck, 74/74 unit tests and production build passed. Details: `archive/MILESTONE_12C_4_AUDIT.md`.
 
 ## Milestone 12C.5 update — 2026-12-10
 
@@ -81,7 +81,7 @@ Detailed evidence: `MILESTONE_12B_E2E_REPORT.md`, `SIMULATION_DATASET_MANIFEST.m
 | A11Y-01 | Initial authenticated scan `a83f5e674d9f` failed contrast in all three portals (examples: 4.48:1, 4.34:1, 2.56:1); after slate-token correction and reduced-motion stable scan, run `4a9071eea8ab` passed student/admin/staff axe scans 3/3. Historical admin accessible-name mismatch/login contrast and complete route/state/manual matrix were not proven resolved. | OPEN — PARTIAL; broad and manual evidence missing |
 | PUSH-01 | Service worker handles push display and safe route clicks, but no server subscription lifecycle, subscription ownership storage, provider/VAPID setup or authorized sandbox delivery is present. Push settings accurately say not configured; no permission was requested and no message delivered. | BLOCKED / NOT CONFIGURED — no end-to-end delivery |
 
-See `MILESTONE_12C_5_AUDIT.md`, `OFFLINE_PASS_LIFECYCLE_TEST_REPORT.md`, `ACCESSIBILITY_REMEDIATION_REPORT.md` and `WEB_PUSH_DELIVERY_TEST_REPORT.md`. QA runs used disposable databases, captured census before cleanup and verified resource removal. No main or persistent QA database was targeted.
+See `archive/MILESTONE_12C_5_AUDIT.md`, `OFFLINE_PASS_LIFECYCLE_TEST_REPORT.md`, `ACCESSIBILITY_REMEDIATION_REPORT.md` and `WEB_PUSH_DELIVERY_TEST_REPORT.md`. QA runs used disposable databases, captured census before cleanup and verified resource removal. No main or persistent QA database was targeted.
 
 ## Milestone 12C.5B update — 2026-12-11
 
@@ -93,7 +93,7 @@ See `MILESTONE_12C_5_AUDIT.md`, `OFFLINE_PASS_LIFECYCLE_TEST_REPORT.md`, `ACCESS
 | PUSH-01 | No provider/subscription lifecycle configured; no permission requested and no delivery attempted. | BLOCKED / NOT CONFIGURED |
 | SIM-01 | 12C.5B runs used run-owned DB/role/volume; cleanup verified for offline `2adce79a2429`, realtime `572276cdcd52`, and a11y `9fcd3689aa1a`. | RESOLVED AND VERIFIED — unchanged |
 
-Quality gates in this work: root `npm test` passed 17 files / 74 tests; `npm run lint`, `npm run typecheck`, and `npm run build` exited 0. The root build retains existing 485.78 kB entry and 334.64 kB secondary chunk measurements. See `MILESTONE_12C_5B_AUDIT.md`; prior findings and failed attempts remain preserved.
+Quality gates in this work: root `npm test` passed 17 files / 74 tests; `npm run lint`, `npm run typecheck`, and `npm run build` exited 0. The root build retains existing 485.78 kB entry and 334.64 kB secondary chunk measurements. See `archive/MILESTONE_12C_5B_AUDIT.md`; prior findings and failed attempts remain preserved.
 
 ## Milestone 12C.6 update — 2026-12-11
 
@@ -103,7 +103,7 @@ Quality gates in this work: root `npm test` passed 17 files / 74 tests; `npm run
 | SIM-01 | Both 12C.6 performance runs had identical baseline/post-test censuses and isolated disposable database/role/volume cleanup verified. | RESOLVED AND VERIFIED — no regression observed |
 | Other blockers | No new closure evidence for AUTHZ-01, DEP-01, RTA-01, OPS-01, TX-01, OPS-02, OFF-01, A11Y-01, PUSH-01 or LOAD-01. | Preserve prior statuses |
 
-Root `npm run typecheck`, `npm run lint`, `npm test` (17 files / 74 tests), and `npm run build` passed after final code edits. An attempted auth integration runner (`0ea4e4a4adbf`) failed during immersion fixture seeding with Prisma P2028 after 813222ms, before auth tests began; it is not a passed or failed auth test result. Details and reproducible methodology: `MILESTONE_12C_6_AUDIT.md` and `API_BENCHMARK_METHODOLOGY.md`.
+Root `npm run typecheck`, `npm run lint`, `npm test` (17 files / 74 tests), and `npm run build` passed after final code edits. An attempted auth integration runner (`0ea4e4a4adbf`) failed during immersion fixture seeding with Prisma P2028 after 813222ms, before auth tests began; it is not a passed or failed auth test result. Details and reproducible methodology: `archive/MILESTONE_12C_6_AUDIT.md` and `API_BENCHMARK_METHODOLOGY.md`.
 
 ## Milestone 12C.6B update — 2026-12-11
 
@@ -115,19 +115,19 @@ Root `npm run typecheck`, `npm run lint`, `npm test` (17 files / 74 tests), and 
 | UI maintainability | Central palette aligned; shared action sizing/radius normalized; route error boundary and 300-line warning added. Baseline counts remain 582 `text-xs`, 67 exact 10/11px classes, 421 `rounded-full` tokens; named large modules remain. | PARTIAL — broad token/typography/component migration and large-file decomposition remain |
 | ASSET-01 | Repository has no permission evidence for campus/hostel photography; current public bundle includes those images and landing copy describes them as published institutional imagery. | OPEN — obtain written authorization or replace with neutral licensed imagery before public publication |
 
-The first browser prebuild emitted a 735.87 kB entry because the runner passed its development `NODE_ENV` into Vite. The build-only environment was corrected; production-mode disposable run `15ff52f1c536` emitted the same 492.13 kB entry as the root build and passed the selected browser suite. This is a harness correction, not an application optimization. See `LIGHTHOUSE_PERFORMANCE_REPORT.md` and `MILESTONE_12C_6B_AUDIT.md`.
+The first browser prebuild emitted a 735.87 kB entry because the runner passed its development `NODE_ENV` into Vite. The build-only environment was corrected; production-mode disposable run `15ff52f1c536` emitted the same 492.13 kB entry as the root build and passed the selected browser suite. This is a harness correction, not an application optimization. See `LIGHTHOUSE_PERFORMANCE_REPORT.md` and `archive/MILESTONE_12C_6B_AUDIT.md`.
 
 ## Milestone 12C.7 update — 2026-12-11
 
 | ID | New evidence | Current status |
 |---|---|---|
 | LOAD-01 | Run `86b84507bcd4` completed 10 authenticated API journeys/50 requests with 10 in flight; 4 actual holds and confirmations, 4 passes and published confirmation events, zero conflicting confirmed beds, 0 HTTP failures; run-owned cleanup verified. Read run `9a429921abd0` completed 1/10/25/50 exact-worker profile/dashboard stages, 100 samples per endpoint per stage; at 50 workers p95 was 250.7/404.2 ms, zero HTTP failures. Integration run `12ec2b19510c` passed 32 tests; operations run `b3e22ba86dad` passed 3 tests; realtime browser run `ea3c1c7a998c` passed 1 test. All disposable cleanup verified. | OPEN — actual mutation and bounded read workloads now demonstrated; no sustained mixed load, spike, soak, socket scalability/ramp, 30-sample propagation, or injected API/DB/outbox failure recovery. Host had ~0.79 GiB free RAM; higher traffic was not safe to assert. |
-| PERF-01 | Fresh profile/dashboard read benchmark meets proposed 500 ms p95 at the 50-worker local stage (250.7/404.2 ms). Separate from prior repeats and workload details in `MILESTONE_12C_7_AUDIT.md`. | OPEN — independent 12C.6 repeated results were variable and this single run is not equivalent evidence to close PERF-01. |
+| PERF-01 | Fresh profile/dashboard read benchmark meets proposed 500 ms p95 at the 50-worker local stage (250.7/404.2 ms). Separate from prior repeats and workload details in `archive/MILESTONE_12C_7_AUDIT.md`. | OPEN — independent 12C.6 repeated results were variable and this single run is not equivalent evidence to close PERF-01. |
 | TX-01 / OPS-01 | Integration suites and existing operations suite passed; mixed load found no conflicting booked bed pairs. This run did not execute the complete required race/turnover matrices. | OPEN — do not infer closure from a short load smoke. |
 | RTA-01 | Realtime browser smoke passed once in this milestone; assertion proxy 2,060 ms, n=1. | OPEN — no 30-sample percentile or required interruption/scalability scenarios. |
 | Other blockers | No closure evidence for AUTHZ-01, DEP-01, OPS-02, OFF-01, A11Y-01, PUSH-01, SIM-01. | Preserve prior decisions. |
 
-Failed QA harness attempts (`2d9f2464b4cb`, `77b4ada7cc3b`, `dbd23a8360eb`, `7eb2f155e2c0`, `37461ecaf094`) are retained with census and cleanup evidence; causes were a too-small eligible cohort, an overbroad bed uniqueness check, a stale pass-model field in the benchmark, and suite dispatcher handling. They are not represented as passing runs. See `MILESTONE_12C_7_AUDIT.md` and `FINAL_LOAD_TEST_RECONCILIATION.md`.
+Failed QA harness attempts (`2d9f2464b4cb`, `77b4ada7cc3b`, `dbd23a8360eb`, `7eb2f155e2c0`, `37461ecaf094`) are retained with census and cleanup evidence; causes were a too-small eligible cohort, an overbroad bed uniqueness check, a stale pass-model field in the benchmark, and suite dispatcher handling. They are not represented as passing runs. See `archive/MILESTONE_12C_7_AUDIT.md` and `FINAL_LOAD_TEST_RECONCILIATION.md`.
 
 ## Authoritative current status — Milestone 12C.8 (2026-12-11)
 
@@ -149,7 +149,7 @@ This table supersedes neither historical evidence nor individual audit reports; 
 | LOAD-01 | P1 | OPEN | Mutation smoke/read burst passed; sustained mixed load, spike, soak, socket ramp and failure recovery remain staging-dependent. |
 | ASSET-01 | P2 | PARTIAL | Unapproved photo references removed from landing/login/accommodation source and CSS synthetic illustrations added; final build/archive scan and rights evidence pending. |
 
-12C.8 assessment: **READY FOR CONTROLLED ISOLATED STAGING INFRASTRUCTURE PREPARATION — PUBLIC RELEASE NOT AUTHORIZED.** Free host RAM varied from approximately 0.09 to 0.52 GiB; 12C.8 did not rerun root gates or database-backed suites. See `MILESTONE_12C_8_AUDIT.md` and `STAGING_READINESS_DECISION.md`.
+12C.8 assessment: **READY FOR CONTROLLED ISOLATED STAGING INFRASTRUCTURE PREPARATION — PUBLIC RELEASE NOT AUTHORIZED.** Free host RAM varied from approximately 0.09 to 0.52 GiB; 12C.8 did not rerun root gates or database-backed suites. See `archive/MILESTONE_12C_8_AUDIT.md` and `STAGING_READINESS_DECISION.md`.
 
 ## Milestone 12D.1 update — 2026-12-11
 
@@ -159,7 +159,7 @@ This table supersedes neither historical evidence nor individual audit reports; 
 | AUTHZ-01 / DEP-01 | No new security closure evidence. | OPEN — preserve 12C.8 decisions |
 | All other blockers | No new closure evidence from static container preparation. | Preserve 12C.8 decisions |
 
-At verification, host RAM was 7,698,792 KiB total / 702,528 KiB free and Docker memory limit 3,756,810,240 bytes. Container builds/startup were deferred due low host headroom. `npm run typecheck` exited 1 during Prisma generation with `EPERM` renaming the Windows query-engine DLL, before TypeScript checks began. The milestone assessment is **B. PARTIAL — INFRASTRUCTURE PREPARED BUT REQUIRED RUNTIME EVIDENCE REMAINS INCOMPLETE.** No deployment or main/persistent-QA database operation was performed. See `MILESTONE_12D_1_AUDIT.md` and `CONTAINER_SMOKE_TEST_REPORT.md`.
+At verification, host RAM was 7,698,792 KiB total / 702,528 KiB free and Docker memory limit 3,756,810,240 bytes. Container builds/startup were deferred due low host headroom. `npm run typecheck` exited 1 during Prisma generation with `EPERM` renaming the Windows query-engine DLL, before TypeScript checks began. The milestone assessment is **B. PARTIAL — INFRASTRUCTURE PREPARED BUT REQUIRED RUNTIME EVIDENCE REMAINS INCOMPLETE.** No deployment or main/persistent-QA database operation was performed. See `archive/MILESTONE_12D_1_AUDIT.md` and `CONTAINER_SMOKE_TEST_REPORT.md`.
 
 ## Milestone 12D.1B update — 2026-12-11
 
@@ -169,7 +169,7 @@ At verification, host RAM was 7,698,792 KiB total / 702,528 KiB free and Docker 
 | AUTHZ-01 / DEP-01 | No new security closure evidence. | OPEN — preserve 12C.8 decisions |
 | Other blockers | No new blocker closure evidence. | Preserve prior status |
 
-At the final resource check host RAM was 7,698,792 KiB total / 632,760 KiB free (~0.60 GiB); Docker was configured for 3,756,810,240 bytes, and only the pre-existing `campussync-db-1` was running. Disk free on `E:` was ~55.5 GiB. No Docker objects were removed. Staging app workflows remain conditional because AUTHZ-01 and DEP-01 are still open. See `MILESTONE_12D_1B_AUDIT.md`, `PRISMA_WINDOWS_BUILD_FIX.md` and `CONTAINER_BUILD_REPORT.md`.
+At the final resource check host RAM was 7,698,792 KiB total / 632,760 KiB free (~0.60 GiB); Docker was configured for 3,756,810,240 bytes, and only the pre-existing `campussync-db-1` was running. Disk free on `E:` was ~55.5 GiB. No Docker objects were removed. Staging app workflows remain conditional because AUTHZ-01 and DEP-01 are still open. See `archive/MILESTONE_12D_1B_AUDIT.md`, `PRISMA_WINDOWS_BUILD_FIX.md` and `CONTAINER_BUILD_REPORT.md`.
 
 ## Milestone 12D.2 update — 2026-12-12
 
@@ -180,7 +180,7 @@ At the final resource check host RAM was 7,698,792 KiB total / 632,760 KiB free 
 | DEP-01 | No new npm audit or dependency remediation was performed. Preserve 12C.8 advisory findings. | OPEN — applicable vulnerable paths still require remediation/review |
 | Other blockers | No applicable closure evidence produced by network configuration preparation. | Preserve prior statuses |
 
-The staging Compose configuration remains loopback-only and application exposure remains conditional on the prior gate. Host free memory was approximately 0.56 GiB at this check; no builds or services were started. See `MILESTONE_12D_2_AUDIT.md`, `PRODUCTION_NETWORK_ARCHITECTURE.md` and `NETWORK_SECURITY_TEST_PLAN.md`.
+The staging Compose configuration remains loopback-only and application exposure remains conditional on the prior gate. Host free memory was approximately 0.56 GiB at this check; no builds or services were started. See `archive/MILESTONE_12D_2_AUDIT.md`, `PRODUCTION_NETWORK_ARCHITECTURE.md` and `NETWORK_SECURITY_TEST_PLAN.md`.
 
 ## Milestone 12D.3 update — 2026-12-12
 
@@ -191,7 +191,7 @@ The staging Compose configuration remains loopback-only and application exposure
 | AUTHZ-01 / DEP-01 | No new authorization or dependency audit evidence. | OPEN — staging app exposure remains conditional |
 | All other blockers | No applicable closure evidence from backup/recovery preparation. | Preserve existing statuses |
 
-The 12D.3 audit found approximately 0.65 GiB free RAM and no PostgreSQL/age CLI tools; no database, container, or volume was touched. See `MILESTONE_12D_3_AUDIT.md`, `DATABASE_BACKUP_RESTORE_REPORT.md` and the DR-01 row in `FINAL_RELEASE_BLOCKER_REGISTER.md`.
+The 12D.3 audit found approximately 0.65 GiB free RAM and no PostgreSQL/age CLI tools; no database, container, or volume was touched. See `archive/MILESTONE_12D_3_AUDIT.md`, `DATABASE_BACKUP_RESTORE_REPORT.md` and the DR-01 row in `FINAL_RELEASE_BLOCKER_REGISTER.md`.
 
 ## Milestone 12E.1A update — 2026-12-12
 
@@ -203,7 +203,7 @@ The 12D.3 audit found approximately 0.65 GiB free RAM and no PostgreSQL/age CLI 
 | DEP-01 | No fresh audit or remediation ran. Existing 12C.8 audit records 0 critical, 5 high and 5 moderate nodes (both full and production audit exited 1). | OPEN — advisory-level review and compatible fixes or explicit approval remain required. |
 | Other blockers | No new closure evidence. | Unchanged; see `FINAL_RELEASE_BLOCKER_REGISTER.md`. |
 
-The workflow files and 12E.1A evidence documents are local working-tree changes only. The public remote is not an authorized destination for this dirty source. No Docker build, CI workflow, DB, or browser test was executed in this milestone. See `MILESTONE_12E_1A_AUDIT.md` and `GITHUB_REPOSITORY_SECURITY_REVIEW.md`.
+The workflow files and 12E.1A evidence documents are local working-tree changes only. The public remote is not an authorized destination for this dirty source. No Docker build, CI workflow, DB, or browser test was executed in this milestone. See `archive/MILESTONE_12E_1A_AUDIT.md` and `GITHUB_REPOSITORY_SECURITY_REVIEW.md`.
 
 ## Milestone 12E.1A source CI follow-up — 2026-12-12
 
@@ -217,7 +217,7 @@ Source validation CI is now scoped to `main` pushes and pull requests targeting 
 | CONTAINER-01 | OPEN | No hosted build, image scan, Nginx/runtime verification, or Linux source job executed. Container workflow is manual-only. |
 | DR-01 | OPEN | No backup/restore workflow executed. |
 
-All other blocker decisions remain unchanged. See `MILESTONE_12E_1A_AUDIT.md` and the five current CI reports. No release authorization follows from the workflow configuration.
+All other blocker decisions remain unchanged. See `archive/MILESTONE_12E_1A_AUDIT.md` and the five current CI reports. No release authorization follows from the workflow configuration.
 
 ## Milestone 12E.1B update — 2026-12-12
 
@@ -230,7 +230,7 @@ All other blocker decisions remain unchanged. See `MILESTONE_12E_1A_AUDIT.md` an
 | CONTAINER-01 | No image build or runtime verification executed. | OPEN |
 | DR-01 | No backup/restore or recovery verification executed. | OPEN |
 
-No existing blocker was closed. No push, PR, merge, workflow dispatch, branch-protection change, deployment, database operation, or new source-level test was performed for this audit. See `HOSTED_CI_VERIFICATION_REPORT.md`, `GITHUB_ACTIONS_SECURITY_AUDIT.md`, `BRANCH_PROTECTION_READINESS.md`, `CI_FAILURE_PATH_REPORT.md`, and `MILESTONE_12E_1B_AUDIT.md`.
+No existing blocker was closed. No push, PR, merge, workflow dispatch, branch-protection change, deployment, database operation, or new source-level test was performed for this audit. See `HOSTED_CI_VERIFICATION_REPORT.md`, `GITHUB_ACTIONS_SECURITY_AUDIT.md`, `BRANCH_PROTECTION_READINESS.md`, `CI_FAILURE_PATH_REPORT.md`, and `archive/MILESTONE_12E_1B_AUDIT.md`.
 
 ## Milestone 12E.2 update — 2026-12-12
 
@@ -240,19 +240,19 @@ No existing blocker was closed. No push, PR, merge, workflow dispatch, branch-pr
 | AUTHZ-01 / DEP-01 / LOAD-01 / CONTAINER-01 / DR-01 | No independent closure evidence was produced by local observability work. | OPEN — preserve current decisions. |
 | Other release blockers | No changes to closure evidence or prior outcomes. | Unchanged. |
 
-Host free RAM was 0.57 GiB at the production-build safety check; the build was not attempted. No database, Docker stack, remote telemetry, notification service, or persistent environment was used. See `MILESTONE_12E_2_AUDIT.md` and its supporting observability reports.
+Host free RAM was 0.57 GiB at the production-build safety check; the build was not attempted. No database, Docker stack, remote telemetry, notification service, or persistent environment was used. See `archive/MILESTONE_12E_2_AUDIT.md` and its supporting observability reports.
 ## Milestone 12E.3A — Student Assistant (2026-12-12)
 
-The existing assistant dock now uses authenticated student-owned persisted conversations and fixed read-only student tools. `npm test` passed 20 files / 93 tests; API/web workspace typechecks, API TypeScript build, lint, and Prisma schema validation passed. `npm run db:generate` was blocked by Windows Prisma query-engine DLL EPERM while the CampusSync API process was running; no live service was stopped. The migration was not applied, no database-backed route test or browser test ran, and web asset build was not attempted under approximately 0.62 GiB free RAM. No provider is configured and policy search has no approved corpus. See `MILESTONE_12E_3A_AUDIT.md`.
+The existing assistant dock now uses authenticated student-owned persisted conversations and fixed read-only student tools. `npm test` passed 20 files / 93 tests; API/web workspace typechecks, API TypeScript build, lint, and Prisma schema validation passed. `npm run db:generate` was blocked by Windows Prisma query-engine DLL EPERM while the CampusSync API process was running; no live service was stopped. The migration was not applied, no database-backed route test or browser test ran, and web asset build was not attempted under approximately 0.62 GiB free RAM. No provider is configured and policy search has no approved corpus. See `archive/MILESTONE_12E_3A_AUDIT.md`.
 
 No existing blocker status is changed by assistant implementation. AUTHZ-01, DEP-01, CONTAINER-01, DR-01 and other unresolved release blockers remain as previously recorded.
 ## Milestone 12E.3B — Administrator Copilot scope gate (2026-12-12)
 
-Live admin analytics are not implemented. Authenticated `Identity` and the data model lack an admin-to-institute assignment; current admin overview queries are role-authenticated but do not validate an admin's institute scope and are not safe for assistant reuse. Existing assistant admin tool placeholders continue to return a scope-unavailable result without querying data. The dock now states analytics are disabled and shows an accuracy notice. Unit regression tests passed; web typecheck, local production asset build, and root lint passed (with four existing warnings). The production build preceded the final admin-specific intro copy refinement; that final UI change passed typecheck/lint but was not rebuilt under low memory. Admin analytics and admin conversation persistence remain blocked pending a verified scope/authorization foundation and isolated cross-institute tests. AUTHZ-01 remains OPEN; no blocker is closed. See `MILESTONE_12E_3B_AUDIT.md` and `AI_ROLE_PERMISSION_MATRIX.md`.
+Live admin analytics are not implemented. Authenticated `Identity` and the data model lack an admin-to-institute assignment; current admin overview queries are role-authenticated but do not validate an admin's institute scope and are not safe for assistant reuse. Existing assistant admin tool placeholders continue to return a scope-unavailable result without querying data. The dock now states analytics are disabled and shows an accuracy notice. Unit regression tests passed; web typecheck, local production asset build, and root lint passed (with four existing warnings). The production build preceded the final admin-specific intro copy refinement; that final UI change passed typecheck/lint but was not rebuilt under low memory. Admin analytics and admin conversation persistence remain blocked pending a verified scope/authorization foundation and isolated cross-institute tests. AUTHZ-01 remains OPEN; no blocker is closed. See `archive/MILESTONE_12E_3B_AUDIT.md` and `AI_ROLE_PERMISSION_MATRIX.md`.
 
 ## Milestone 12E.3A.1 verification update — 2026-12-12
 
-No blocker is closed by this pass. The repository remained on HEAD `f259c5a15e43e825905cb096b03111136446806e`; the current API held the Prisma engine DLL and the generated-client fingerprint was stale for the current schema. Host free memory was approximately 0.39 GiB, with local API/web/development-PostgreSQL services already running. No additional database service, migration, test suite, build, browser test, or process stop was performed. PostgreSQL-backed assistant authorization and browser evidence remain absent. 12E.3A remains **PARTIAL / not closed**; AUTHZ-01 and all other prior release blocker decisions remain unchanged. See the dated section in `MILESTONE_12E_3A_AUDIT.md`.
+No blocker is closed by this pass. The repository remained on HEAD `f259c5a15e43e825905cb096b03111136446806e`; the current API held the Prisma engine DLL and the generated-client fingerprint was stale for the current schema. Host free memory was approximately 0.39 GiB, with local API/web/development-PostgreSQL services already running. No additional database service, migration, test suite, build, browser test, or process stop was performed. PostgreSQL-backed assistant authorization and browser evidence remain absent. 12E.3A remains **PARTIAL / not closed**; AUTHZ-01 and all other prior release blocker decisions remain unchanged. See the dated section in `archive/MILESTONE_12E_3A_AUDIT.md`.
 
 ## Photo restoration update — 2026-12-13
 

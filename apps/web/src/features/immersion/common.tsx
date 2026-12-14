@@ -31,7 +31,7 @@ export interface Event {
   releasedHostels?: Array<{ id: string; name: string }>; phases?: Array<{ id: string; name: string; number: number; status: string; accommodationStart: string; accommodationEnd: string; turnoverBufferMinutes: number;
     eligibility?: Array<{ programme: string; specialization: string; semesters: number[] }>;
     registrationStatus?: string; bookingStatus?: string;
-    summary?: { eligible: number; registrations: number; attending: number; released: number; available: number; confirmed: number; groups: number; waitlisted: number } }>;
+    summary?: { eligible: number; registrations: number; attending: number; released: number; available: number; confirmed: number; waitlisted: number } }>;
   _count?: { eligibility: number; registrations: number; allocations: number };
 }
 export interface Capacity {

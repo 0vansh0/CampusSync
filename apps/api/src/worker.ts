@@ -6,6 +6,7 @@ import { readWorkerConfig } from './config/env.js'
 import { inventoryWrite } from './modules/inventory/core.js'
 import { dispatchJobs } from './modules/immersion/service.js'
 import { dispatchCommunicationBatch } from './modules/communication/dispatcher.js'
+import { configuredCommunicationProviders } from './modules/communication/providers.js'
 import { log } from './modules/observability/logger.js'
 import { observabilitySnapshot, recordDatabaseError, recordDatabaseQuery, recordJob, startProcessMetrics, stopProcessMetrics } from './modules/observability/metrics.js'
 
@@ -14,6 +15,7 @@ if (config.BACKGROUND_PROCESSING_MODE !== 'external') {
   throw new Error('The independent worker requires BACKGROUND_PROCESSING_MODE=external on both API and worker processes.')
 }
 const db = new PrismaClient({ log: [{ emit: 'event', level: 'query' }, { emit: 'event', level: 'error' }] })
+const communicationProviders = configuredCommunicationProviders()
 process.env.SERVICE_NAME ||= 'campussync-worker'
 db.$on('query', event => recordDatabaseQuery(event.duration))
 db.$on('error', () => recordDatabaseError())
@@ -25,6 +27,7 @@ let stopped = false
 let inCycle = false
 let lastSuccessAt: string | null = null
 let lastFailureCode: string | null = null
+let lastTelemetryCleanupAt = 0
 const failureCode = (error: unknown) => {
   const name = error instanceof Error ? error.name : 'UnknownError'
   return /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name) ? name : 'UnknownError'
@@ -72,7 +75,12 @@ async function runCycle() {
     const due = await db.scheduledJob.findFirst({ where: { doneAt: null, runAt: { lte: new Date() } }, select: { id: true } })
     if (due) await inventoryWrite(db, tx => dispatchJobs(tx))
     // Provider adapters remain absent until explicitly configured and authorized.
-    await dispatchCommunicationBatch(db)
+    await dispatchCommunicationBatch(db, communicationProviders)
+    if (Date.now() - lastTelemetryCleanupAt >= 24 * 60 * 60_000) {
+      const cutoff = new Date(Date.now() - config.PILOT_TELEMETRY_RETENTION_DAYS * 86_400_000)
+      await db.pilotTelemetry.deleteMany({ where: { createdAt: { lt: cutoff } } })
+      lastTelemetryCleanupAt = Date.now()
+    }
     lastSuccessAt = new Date().toISOString()
     lastFailureCode = null
     await db.$executeRaw`

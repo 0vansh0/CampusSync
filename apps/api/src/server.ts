@@ -5,6 +5,7 @@ import { readConfig } from './config/env.js'
 import { inventoryWrite } from './modules/inventory/core.js'
 import { dispatchJobs } from './modules/immersion/service.js'
 import { dispatchCommunicationBatch } from './modules/communication/dispatcher.js'
+import { configuredCommunicationProviders } from './modules/communication/providers.js'
 import { createRealtimeServer } from './modules/realtime/server.js'
 import { workerAttempt, workerFailed, workerSucceeded } from './modules/worker-health.js'
 import { profilingEnabled } from './middleware/request-profiler.js'
@@ -26,6 +27,7 @@ startProcessMetrics()
 if (profilingEnabled()) {
   performanceInterval = setInterval(() => log('info', 'qa.process.sample', observabilitySnapshot().process), 60_000)
 }
+const communicationProviders = configuredCommunicationProviders()
 await db.$connect()
 const server = createServer(createApp(db, config))
 const realtime = createRealtimeServer(server, db, config)
@@ -82,7 +84,7 @@ if (config.BACKGROUND_PROCESSING_MODE === 'embedded') {
     recordJob('communication-dispatcher', 'attempt')
     const startedAt = Date.now()
     try {
-      await dispatchCommunicationBatch(db)
+      await dispatchCommunicationBatch(db, communicationProviders)
       workerSucceeded('communication-dispatcher')
       recordJob('communication-dispatcher', 'success', Date.now() - startedAt)
     } catch (error) {

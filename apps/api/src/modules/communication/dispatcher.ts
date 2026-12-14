@@ -6,9 +6,10 @@ export type ProviderMessage = {
   recipient: string
   title: string
   body: string
+  pushSubscriptions?: Array<{ endpoint: string; keys: { p256dh: string; auth: string } }>
 }
 
-export type ProviderResult = { provider: string; messageId: string }
+export type ProviderResult = { provider: string; messageId: string; simulated?: boolean }
 
 export interface CommunicationProvider {
   readonly name: string
@@ -23,6 +24,7 @@ type ClaimedDelivery = {
   attempts: number
   email: string
   phone: string | null
+  userId: string
   title: string
   body: string
 }
@@ -42,7 +44,7 @@ export async function dispatchCommunicationBatch(db: PrismaClient, providers: Co
       data: { status: 'PENDING', claimedAt: null, lastErrorCode: 'CLAIM_LEASE_EXPIRED' },
     })
     const rows = await tx.$queryRaw<ClaimedDelivery[]>`
-      SELECT d."id", d."channel", d."attempts", u."email", u."deskPhone" AS "phone", n."title", n."body"
+      SELECT d."id", d."channel", d."attempts", u."id" AS "userId", u."email", u."deskPhone" AS "phone", n."title", n."body"
       FROM "NotificationDelivery" d
       JOIN "Notification" n ON n."id" = d."notificationId"
       JOIN "User" u ON u."id" = n."userId"
@@ -53,7 +55,8 @@ export async function dispatchCommunicationBatch(db: PrismaClient, providers: Co
         AND d."attempts" < ${maximumAttempts}
         AND ((d."channel" = 'EMAIL'::"CommunicationChannel" AND p."emailEnabled" AND p."emailConsentAt" IS NOT NULL AND p."emailVerifiedAt" IS NOT NULL)
           OR (d."channel" = 'SMS'::"CommunicationChannel" AND p."smsEnabled" AND p."smsConsentAt" IS NOT NULL AND p."phoneVerifiedAt" IS NOT NULL AND u."deskPhone" IS NOT NULL)
-          OR (d."channel" = 'WHATSAPP'::"CommunicationChannel" AND p."whatsappEnabled" AND p."whatsappConsentAt" IS NOT NULL AND p."phoneVerifiedAt" IS NOT NULL AND u."deskPhone" IS NOT NULL))
+          OR (d."channel" = 'WHATSAPP'::"CommunicationChannel" AND p."whatsappEnabled" AND p."whatsappConsentAt" IS NOT NULL AND p."phoneVerifiedAt" IS NOT NULL AND u."deskPhone" IS NOT NULL)
+          OR (d."channel" = 'PUSH'::"CommunicationChannel" AND p."pushEnabled" AND p."pushConsentAt" IS NOT NULL AND EXISTS (SELECT 1 FROM "PushSubscription" s WHERE s."userId"=u.id)))
       ORDER BY d."availableAt", d."id"
       FOR UPDATE OF d SKIP LOCKED
       LIMIT 25
@@ -72,15 +75,22 @@ export async function dispatchCommunicationBatch(db: PrismaClient, providers: Co
       user: { notifications: { some: { deliveries: { some: { id: delivery.id } } } } },
       ...(delivery.channel === 'EMAIL' ? { emailEnabled: true, emailVerifiedAt: { not: null }, emailConsentAt: { not: null } }
         : delivery.channel === 'SMS' ? { smsEnabled: true, phoneVerifiedAt: { not: null }, smsConsentAt: { not: null } }
+          : delivery.channel === 'PUSH' ? { pushEnabled: true, pushConsentAt: { not: null } }
           : { whatsappEnabled: true, phoneVerifiedAt: { not: null }, whatsappConsentAt: { not: null } }),
     } })
-    const recipient = delivery.channel === 'EMAIL' ? delivery.email : delivery.phone
+    const recipient = delivery.channel === 'EMAIL' ? delivery.email : delivery.channel === 'PUSH' ? delivery.userId : delivery.phone
     if (!preference || !recipient) {
       await db.notificationDelivery.update({ where: { id: delivery.id }, data: { status: 'SUPPRESSED', claimedAt: null, lastErrorCode: 'CONTACT_OR_CONSENT_UNAVAILABLE' } })
       continue
     }
     try {
-      const sent = await provider.send({ deliveryId: delivery.id, recipient, title: delivery.title, body: delivery.body })
+      const pushSubscriptions = delivery.channel === 'PUSH' ? await db.pushSubscription.findMany({ where: { userId: delivery.userId }, select: { endpoint: true, p256dh: true, auth: true } }) : undefined
+      const sent = await provider.send({ deliveryId: delivery.id, recipient, title: delivery.title, body: delivery.body,
+        ...(pushSubscriptions ? { pushSubscriptions: pushSubscriptions.map(subscription => ({ endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } })) } : {}) })
+      if (sent.simulated) {
+        await db.notificationDelivery.update({ where: { id: delivery.id }, data: { status: 'SUPPRESSED', provider: sent.provider, providerMessageId: null, claimedAt: null, lastErrorCode: 'DRY_RUN_NOT_DELIVERED' } })
+        continue
+      }
       await db.notificationDelivery.update({ where: { id: delivery.id }, data: { status: 'SENT', provider: sent.provider, providerMessageId: sent.messageId, sentAt: new Date(), claimedAt: null, lastErrorCode: null } })
     } catch {
       const terminal = delivery.attempts >= maximumAttempts

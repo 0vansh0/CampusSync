@@ -3,7 +3,7 @@
 ## Confirmed current strengths
 
 - Prior authenticated axe scans passed for student, administrator and staff portal representative states (3/3); responsive student navigation passed on emulated widths.
-- The approved light-only design and login layout remain in place. Recent shared palette/action sizing, student mobile navigation and route error-boundary work are documented in `MILESTONE_12C_6B_AUDIT.md`.
+- The approved light-only design and login layout remain in place. Recent shared palette/action sizing, student mobile navigation and route error-boundary work are documented in `archive/MILESTONE_12C_6B_AUDIT.md`.
 - Public landing asset references now use synthetic CSS illustrations with visible “Synthetic demonstration” and “facilities unverified” labels. Landing copy identifies the project as an independent prototype and disclaims institutional endorsement.
 
 ## Remaining gaps

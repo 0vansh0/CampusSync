@@ -7,16 +7,16 @@
     "dev": "vite",
     "preview": "vite preview",
     "analyze": "vite build --mode analyze",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/check-bundle-size.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@campussync/shared": "0.1.0",
     "@campussync/validation": "0.1.0",
-    "@fontsource-variable/inter": "^5",
     "@radix-ui/react-dialog": "^1",
     "@radix-ui/react-slot": "^1",
     "@tanstack/react-query": "^5",
+    "@tanstack/react-virtual": "3.14.34",
     "class-variance-authority": "^0.7",
     "clsx": "^2",
     "framer-motion": "^14.14.0",

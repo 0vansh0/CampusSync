@@ -22,7 +22,7 @@ The administrator's stale view was caused by a missing synchronization path, not
 - Production build: PASS (`npm run build`). The build warns that the largest initial JavaScript chunk is 768.40 kB minified (240.33 kB gzip).
 - Live browser propagation: PASS in three independent authenticated synthetic contexts. Already-open admin reservation list updated in 864 ms and a separate admin dashboard updated in 932 ms. Assigned staff received its scoped event, student availability refreshed, and all views updated without reload. The temporary booking was cancelled after verification.
 
-Detailed evidence is in [REALTIME_SYNC_TEST_REPORT.md](./REALTIME_SYNC_TEST_REPORT.md).
+Detailed evidence is in [REALTIME_SYNC_TEST_REPORT.md](../REALTIME_SYNC_TEST_REPORT.md).
 
 ## Requirement status
 

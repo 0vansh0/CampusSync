@@ -18,4 +18,4 @@ Automated verification for this code change: unit suite (61 tests/13 files), lin
 
 ## Remaining operational gaps
 
-Full outbox events for arrival-slot edits, check-in/out, key custody, readiness and room change/swap are not present/verified; bounded query polling and reconnect reconciliation are fallback paths. Cross-account IndexedDB cleanup, multi-counter concurrency, browser camera capabilities and one-handed physical-device workflows remain unverified. Do not treat QR decoding as authorization: the API remains the verification authority. See [Milestone 11I.3 audit](MILESTONE_11I_3_AUDIT.md).
+Full outbox events for arrival-slot edits, check-in/out, key custody, readiness and room change/swap are not present/verified; bounded query polling and reconnect reconciliation are fallback paths. Cross-account IndexedDB cleanup, multi-counter concurrency, browser camera capabilities and one-handed physical-device workflows remain unverified. Do not treat QR decoding as authorization: the API remains the verification authority. See [Milestone 11I.3 audit](archive/MILESTONE_11I_3_AUDIT.md).

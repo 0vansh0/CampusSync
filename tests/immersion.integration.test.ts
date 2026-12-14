@@ -358,7 +358,7 @@ describe.sequential('immersion lifecycle and eligibility', () => {
       academicSessionId: session, semesterId: semester, bookingOpen: new Date(now.getTime() - 60_000), bookingClose,
       checkInOpen: stayStart, checkInClose: new Date(stayStart.getTime() + 2 * 60 * 60_000), registrationDeadline: new Date(now.getTime() - 2 * 86_400_000),
       instructions: 'Synthetic test instructions' } })).id
-    await db.bookingPolicy.create({ data: { eventId, mode: 'FIRST_COME', settings: { mode: 'FIRST_COME', individual: true, groups: false,
+    await db.bookingPolicy.create({ data: { eventId, mode: 'FIRST_COME', settings: { mode: 'FIRST_COME', individual: true,
       roommateInvitationsEnabled: true, invitationExpirationMinutes: 60, maxPendingInvitations: 5, crossProgrammeRoommates: false, crossBatchRoommates: true,
       maxActive: 1, holdMinutes: 5 } } })
     const room = await db.room.create({ data: { floorId: 'demo-kalam-floor-1', number: 'IND-' + tag, capacity: 3,
@@ -417,9 +417,9 @@ describe.sequential('immersion lifecycle and eligibility', () => {
     const contest = await Promise.all([3,4].map(index => api.post(prefix + '/student/phases/' + phaseId + '/bookings/hold').set('Authorization',tokens[index])
       .send({ bedId: adjacent.beds[0].id, idempotencyKey: randomUUID() })))
     expect(contest.map(result => result.status).sort()).toEqual([201,409])
-    await api.post(prefix + '/student/events/' + eventId + '/groups/any/proposals').set('Authorization',tokens[0]).send({}).expect(410)
-    await api.post(prefix + '/student/events/' + eventId + '/groups/any/hold').set('Authorization',tokens[0]).send({}).expect(410)
-    await api.post(prefix + '/student/events/' + eventId + '/groups/any/confirm').set('Authorization',tokens[0]).send({ acknowledged: true }).expect(410)
+    await api.post(prefix + '/student/events/' + eventId + '/groups/any/proposals').set('Authorization',tokens[0]).send({}).expect(404)
+    await api.post(prefix + '/student/events/' + eventId + '/groups/any/hold').set('Authorization',tokens[0]).send({}).expect(404)
+    await api.post(prefix + '/student/events/' + eventId + '/groups/any/confirm').set('Authorization',tokens[0]).send({ acknowledged: true }).expect(404)
 
     await api.delete(prefix + '/student/events/' + eventId + '/bookings/' + b.bookingId).set('Authorization',tokens[1]).expect(200)
     expect(await db.studentBooking.findUniqueOrThrow({ where: { id: a.bookingId } })).toMatchObject({ status: 'CONFIRMED' })

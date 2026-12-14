@@ -46,4 +46,4 @@ The actual navigation metadata currently contains more than four student entries
 - Added an eligible waitlist entry/status panel using the existing phase waitlist API.
 - The existing 11I.1 hold rehydration still derives bed ownership and expiry from authenticated server booking records. In this checkpoint, active holds also disable fresh bed selection until the booking query resolves.
 - The four-section primary navigation redesign remains out of scope; current metadata retains its existing student links.
-- Authenticated booking and mobile flow verification could not run because the production preview backend session restore returned service unavailable, and the configured database was refused by the integration suite's `_qa`/`_test` safety guard. See `MOBILE_STUDENT_TESTING.md` and `MILESTONE_11I_2_AUDIT.md`.
+- Authenticated booking and mobile flow verification could not run because the production preview backend session restore returned service unavailable, and the configured database was refused by the integration suite's `_qa`/`_test` safety guard. See `MOBILE_STUDENT_TESTING.md` and `archive/MILESTONE_11I_2_AUDIT.md`.

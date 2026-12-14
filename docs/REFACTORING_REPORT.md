@@ -48,4 +48,4 @@ Baseline web build: 2,194 modules; initial JS 680.63 kB, route chunk 640.77 kB, 
 
 ## Remaining scope and risks
 
-Student, admin, and staff page decomposition is not implemented. API/query architecture, status presentation, shared form patterns, real-time lifecycle, bundle optimization, and backend modularity review remain unimplemented. The login and routes chunks are still large, and no reduced initial payload is demonstrated. See `MILESTONE_8B_AUDIT.md` for requirement classifications.
+Student, admin, and staff page decomposition is not implemented. API/query architecture, status presentation, shared form patterns, real-time lifecycle, bundle optimization, and backend modularity review remain unimplemented. The login and routes chunks are still large, and no reduced initial payload is demonstrated. See `archive/MILESTONE_8B_AUDIT.md` for requirement classifications.
