@@ -54,6 +54,7 @@ export async function issueDigitalPass(db: Db, studentUserId: string, bookingId:
   const pass = await db.digitalAllotmentPass.create({ data: { bookingId, version, tokenHash: tokenHash(token), status: 'ACTIVE', expiresAt: booking.endsAt } })
   const payload = JSON.stringify({ v: 1, t: token })
   const qrDataUrl = await QRCode.toDataURL(payload, { errorCorrectionLevel: 'M', margin: 1, width: 320 })
+  const qrSvg = await QRCode.toString(payload, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, width: 320, color: { dark: '#14234B', light: '#FFFFFF' } })
   const { student, event, phase, bed } = booking
   const room = bed.room
   const floor = room.floor
@@ -66,6 +67,7 @@ export async function issueDigitalPass(db: Db, studentUserId: string, bookingId:
     accommodation: { hostel: floor.hostel.name, block: floor.block?.name ?? null, floor: floor.label, room: room.number, bed: bed.label },
     instructions: phase.instructions || event.instructions,
     qrDataUrl,
+    qrSvg,
   }
   await db.auditLog.create({ data: { actorId: studentUserId, immersionId: event.id, targetType: 'DIGITAL_PASS', targetId: pass.id,
     action: 'DIGITAL_PASS_ISSUED', detail: { bookingId, version } } })

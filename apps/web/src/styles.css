@@ -278,19 +278,6 @@ details[open]::details-content { block-size: auto; }
   will-change: transform;
 }
 
-.campussync-sticky-header {
-  background: transparent;
-  transition: padding 450ms cubic-bezier(0.2, 0.7, 0.2, 1), background-color 450ms cubic-bezier(0.2, 0.7, 0.2, 1), backdrop-filter 450ms cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 450ms cubic-bezier(0.2, 0.7, 0.2, 1), border-color 450ms cubic-bezier(0.2, 0.7, 0.2, 1);
-  border-bottom: 1px solid transparent;
-}
-.campussync-sticky-header.is-scrolled {
-  background-color: rgb(255 255 255 / 72%);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  border-bottom-color: rgb(148 163 184 / 16%);
-  box-shadow: 0 1px 8px rgb(15 23 42 / 4%);
-}
-
 .landing-hero-media {
   transform: scale(var(--hero-scale, 1));
   transform-origin: center top;
@@ -383,6 +370,7 @@ details[open]::details-content { block-size: auto; }
 
 @media print {
   @page { margin: 14mm; }
+  @page booking-confirmation { size: A4 portrait; margin: 0; }
   body[data-student-print="roster"] *, body[data-student-print="id"] * { visibility: hidden !important; }
   body[data-student-print="roster"] .student-print-roster,
   body[data-student-print="roster"] .student-print-roster *,
@@ -407,4 +395,53 @@ details[open]::details-content { block-size: auto; }
     position: fixed; left: 50%; top: 50%; width: 3.55in; max-width: 90vw; transform: translate(-50%, -50%);
     border: 1px solid #94a3b8; border-radius: 8px; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact;
   }
+  body[data-student-print="confirmation"] { margin: 0 !important; background: #fff !important; }
+  body[data-student-print="confirmation"] *,
+  body[data-student-print="confirmation"] *::before,
+  body[data-student-print="confirmation"] *::after { visibility: hidden !important; }
+  body[data-student-print="confirmation"] .booking-pass-root { display: block !important; position: static !important; inset: auto !important; width: 210mm !important; height: 297mm !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; transform: none !important; page: booking-confirmation; }
+  body[data-student-print="confirmation"] .booking-confirmation-print,
+  body[data-student-print="confirmation"] .booking-confirmation-print * { visibility: visible !important; }
+  body[data-student-print="confirmation"] .booking-confirmation-print {
+    display: flex !important; position: fixed !important; inset: 0 !important; box-sizing: border-box !important;
+    width: 210mm !important; height: 297mm !important; margin: 0 !important; padding: 13mm 14mm 0 !important;
+    flex-direction: column !important; overflow: hidden !important; background: #fff !important; color: #14234B !important;
+    font-family: Inter, Arial, sans-serif !important; print-color-adjust: exact !important; -webkit-print-color-adjust: exact !important;
+  }
+  body[data-student-print="confirmation"] .booking-print-header { display: flex; align-items: center; justify-content: space-between; gap: 8mm; font-size: 10pt; }
+  body[data-student-print="confirmation"] .booking-print-header strong { font-size: 17pt; font-weight: 800; letter-spacing: -0.04em; }
+  body[data-student-print="confirmation"] .booking-print-header span { font-size: 10pt; }
+  body[data-student-print="confirmation"] .booking-print-header b { font-weight: 800; }
+  body[data-student-print="confirmation"] .booking-print-intro { margin-top: 10mm; }
+  body[data-student-print="confirmation"] .booking-print-intro h1 { margin: 0; color: #14234B; font-size: 34pt; font-weight: 800; letter-spacing: -0.055em; line-height: 1.04; }
+  body[data-student-print="confirmation"] .booking-print-intro p { margin: 3mm 0 0; color: #59637F; font-size: 15pt; }
+  body[data-student-print="confirmation"] .booking-print-room { display: flex; min-height: 62mm; box-sizing: border-box; align-items: center; justify-content: space-between; gap: 8mm; margin-top: 9mm; padding: 8mm 10mm 8mm 15mm; border-radius: 56px 20px 20px 20px; background: #162756 !important; color: white !important; }
+  body[data-student-print="confirmation"] .booking-print-room-copy { display: flex; min-width: 0; flex-direction: column; }
+  body[data-student-print="confirmation"] .booking-print-room-copy p { margin: 0; color: white; font-size: 12pt; }
+  body[data-student-print="confirmation"] .booking-print-room-copy strong { margin-top: 1mm; color: white; font-size: 52pt; font-weight: 800; letter-spacing: -0.055em; line-height: 1.05; overflow-wrap: anywhere; }
+  body[data-student-print="confirmation"] .booking-print-room-copy b { margin-top: 2mm; color: white; font-size: 15pt; }
+  body[data-student-print="confirmation"] .booking-print-bed { display: flex; width: 34mm; height: 34mm; flex: 0 0 34mm; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; background: #F5A623 !important; color: #14234B !important; }
+  body[data-student-print="confirmation"] .booking-print-bed span { font-size: 11pt; }
+  body[data-student-print="confirmation"] .booking-print-bed strong { font-size: 25pt; font-weight: 800; }
+  body[data-student-print="confirmation"] .booking-print-stay { display: grid; grid-template-columns: 1fr 2.4fr 1fr; align-items: start; gap: 5mm; margin-top: 9mm; }
+  body[data-student-print="confirmation"] .booking-print-date { display: flex; flex-direction: column; gap: 1mm; white-space: nowrap; }
+  body[data-student-print="confirmation"] .booking-print-date strong { font-size: 21pt; font-weight: 800; letter-spacing: -0.03em; }
+  body[data-student-print="confirmation"] .booking-print-date span { font-size: 11pt; }
+  body[data-student-print="confirmation"] .booking-print-date-end { align-items: flex-end; text-align: right; }
+  body[data-student-print="confirmation"] .booking-print-nights { display: flex; flex-direction: column; align-items: center; gap: 2mm; padding-top: 2mm; color: #59637F; font-size: 11pt; text-align: center; }
+  body[data-student-print="confirmation"] .booking-print-segments { display: flex; width: 100%; gap: 1mm; }
+  body[data-student-print="confirmation"] .booking-print-segments i { display: block; height: 4mm; flex: 1; background: #F5A623 !important; }
+  body[data-student-print="confirmation"] .booking-print-instructions { display: grid; grid-template-columns: 1fr 1fr; gap: 9mm; margin-top: 8mm; padding-top: 7mm; border-top: 1px solid #14234B; }
+  body[data-student-print="confirmation"] .booking-print-instructions h2 { margin: 0; color: #14234B; font-size: 13pt; font-weight: 750; line-height: 1.2; }
+  body[data-student-print="confirmation"] .booking-print-instructions p { margin: 3mm 0 0; color: #59637F; font-size: 11pt; line-height: 1.45; }
+  body[data-student-print="confirmation"] .booking-print-stub { display: grid; grid-template-columns: 45mm 1fr; align-items: center; gap: 8mm; box-sizing: border-box; min-height: 69mm; margin: auto -14mm 0; padding: 8mm 14mm; border-top: 2px dashed #9CA3B7; background: #F6E5C3 !important; color: #14234B !important; }
+  body[data-student-print="confirmation"] .booking-print-qr { display: grid; width: 45mm; height: 45mm; place-items: center; overflow: hidden; border: 2px solid #14234B; border-radius: 5mm; background: white !important; color: #59637F; font-size: 9pt; text-align: center; }
+  body[data-student-print="confirmation"] .booking-print-qr img { display: block; width: 39mm; height: 39mm; object-fit: contain; }
+  body[data-student-print="confirmation"] .booking-print-qr-svg svg { display: block; width: 39mm; height: 39mm; }
+  body[data-student-print="confirmation"] .booking-print-stub-copy h2 { margin: 0 0 4mm; color: #14234B; font-size: 21pt; font-weight: 800; letter-spacing: -0.03em; }
+  body[data-student-print="confirmation"] .booking-print-stub-copy strong { display: block; margin-bottom: 1mm; font-size: 14pt; font-weight: 750; }
+  body[data-student-print="confirmation"] .booking-print-stub-copy p { margin: 1mm 0; font-size: 11pt; }
+  body[data-student-print="confirmation"] .booking-print-stub-copy span { display: block; margin-top: 3mm; color: #59637F; font-size: 10pt; }
 }
+
+.booking-confirmation-print { display: none; }
