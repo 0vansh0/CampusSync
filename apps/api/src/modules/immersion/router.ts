@@ -20,7 +20,7 @@ import { createWindow, lifecycleInput, notify, publicEvent, publish, register, r
 import { createPhase, evaluatePhaseRoster, listPhases, phaseTransition, phaseIdSchema, phaseRegistrationInput, recalculatePhaseRoster, recalculateStudentEligibility, registerPhase, setPhaseEligibility, studentPhase, studentPhases, transitionPhase, updatePhase } from './phases.js'
 import { phaseInventoryPreview, releasePhaseInventory } from './phase-inventory.js'
 import { businessNow, demoClockState, setDemoClock } from './business-clock.js'
-import { authorizedCounter, checkInInput, counterInput, createPdf, delayInput, issueDigitalPass, keyIssueInput, passIdSchema, passMetadata, readinessInput, reportArrivalDelay, reserveArrivalSlot, revokeBookingPasses, slotInput, verifyPassToken, checkInReservation } from './arrival.js'
+import { authorizedCounter, checkInInput, counterInput, createPdf, delayInput, issueDigitalPass, issuePassInput, keyIssueInput, passIdSchema, passMetadata, readinessInput, reportArrivalDelay, reserveArrivalSlot, revokeBookingPasses, slotInput, verifyPassToken, checkInReservation } from './arrival.js'
 import { createCheckoutOperations } from './checkout.js'
 import { acceptRoomInvitation, createRoomInvitation, listRoomCoordination, previewRoomInvitation, revokeRoomInvitation } from './roommates.js'
 import { createRoomChangeRequest, createRoomSwap, decideRoomChange, decideRoomSwap, executeRoomChange, listAdminAccommodationRequests, listMyAccommodationRequests, previewRoomSwapInvitation, proposeRoomChange, respondToRoomChange, respondToRoomSwap, respondToRoomSwapInvitation } from './accommodation-requests.js'
@@ -28,6 +28,11 @@ import { offerNextPhaseWaitlist, resolveWaitlistOffer, setWaitlistEntryStatus, s
 import { blockRoommate, discoverRoommates, feedbackComments, feedbackInput, feedbackSummary, getRoommatePreferences, listFeedbackStays, listRoommateConnections, reportRoommate, requestRoommateConnection, respondRoommateConnection, roommatePreferenceInput, saveRoommatePreferences, submitStayFeedback } from './roommate-social.js'
 
 const actor = (locals: { user?: Actor }) => locals.user!
+const adminInstituteId = (locals: { user?: Actor }) => {
+  const instituteId = actor(locals).instituteId
+  if (!instituteId) throw problem('An institute-scoped administrator account is required.', 403)
+  return instituteId
+}
 const studentNotificationWhere = (userId: string): Prisma.NotificationWhereInput => ({
   userId,
   OR: [
@@ -117,14 +122,15 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
   const admin = Router()
   admin.use(auth.authorize('ADMIN'))
   admin.get('/gate/operations/:idempotencyKey', async (req, res) => {
+    const instituteId = adminInstituteId(res.locals)
     const input = parse(z.object({ idempotencyKey: z.string().uuid(), counterId: id }).strict(), { idempotencyKey: req.params.idempotencyKey, counterId: req.query.counterId })
-    const counter = await db.checkInCounter.findUnique({ where: { id: input.counterId }, select: { id: true, status: true } })
+    const counter = await db.checkInCounter.findFirst({ where: { id: input.counterId, OR: [{ hostel: { instituteId } }, { phase: { event: { programme: { instituteId } } } }] }, select: { id: true, status: true } })
     if (!counter) throw problem('Operational counter not found.', 404)
     const [admission, checkout, custody, keyReturn] = await Promise.all([
-      db.physicalAdmission.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId }, select: { state: true, checkedInAt: true, booking: { select: { reference: true } } } }),
-      db.checkoutRecord.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId }, select: { departureAt: true, booking: { select: { reference: true } } } }),
-      db.keyCustody.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId }, select: { acknowledgedAt: true, booking: { select: { reference: true } } } }),
-      db.keyReturnEvent.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId }, select: { returnedAt: true, custody: { select: { booking: { select: { reference: true } } } } } }),
+      db.physicalAdmission.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId, booking: { event: { programme: { instituteId } } } }, select: { state: true, checkedInAt: true, booking: { select: { reference: true } } } }),
+      db.checkoutRecord.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId, booking: { event: { programme: { instituteId } } } }, select: { departureAt: true, booking: { select: { reference: true } } } }),
+      db.keyCustody.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId, booking: { event: { programme: { instituteId } } } }, select: { acknowledgedAt: true, booking: { select: { reference: true } } } }),
+      db.keyReturnEvent.findFirst({ where: { idempotencyKey: input.idempotencyKey, counterId: input.counterId, custody: { booking: { event: { programme: { instituteId } } } } }, select: { returnedAt: true, custody: { select: { booking: { select: { reference: true } } } } } }),
     ])
     const result = admission
       ? { operation: admission.state === 'CHECKED_IN' ? 'Physical admission' : 'Admission verification', reference: admission.booking.reference, committedAt: admission.checkedInAt }
@@ -235,15 +241,18 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
   const write = <T,>(fn: (transaction: Db) => Promise<T>) => inventoryWrite(db, fn)
 
   admin.get('/arrival/hostels', async (_req, res) => {
-    res.json({ items: await db.hostel.findMany({ where: { status: 'ACTIVE' }, select: { id: true, name: true, code: true }, orderBy: { name: 'asc' }, take: 200 }) })
+    const instituteId = adminInstituteId(res.locals)
+    res.json({ items: await db.hostel.findMany({ where: { instituteId, status: 'ACTIVE' }, select: { id: true, name: true, code: true }, orderBy: { name: 'asc' }, take: 200 }) })
   })
   admin.get('/arrival/staff-directory', async (_req, res) => {
-    const items = await db.staffProfile.findMany({ where: { user: { role: 'STAFF' } }, select: { id: true, hostelId: true, user: { select: { name: true, email: true } } }, orderBy: { user: { name: 'asc' } }, take: 500 })
+    const instituteId = adminInstituteId(res.locals)
+    const items = await db.staffProfile.findMany({ where: { hostel: { instituteId }, user: { role: 'STAFF' } }, select: { id: true, hostelId: true, user: { select: { name: true, email: true } } }, orderBy: { user: { name: 'asc' } }, take: 500 })
     res.json({ items })
   })
   admin.get('/arrival/rooms', async (req, res) => {
+    const instituteId = adminInstituteId(res.locals)
     const query = parse(z.object({ hostelId: id }).strict(), req.query)
-    const items = await db.room.findMany({ where: { floor: { hostelId: query.hostelId }, status: 'ACTIVE' }, select: { id: true, number: true, floor: { select: { label: true, hostel: { select: { name: true } } } } }, orderBy: [{ floor: { label: 'asc' } }, { number: 'asc' }], take: 500 })
+    const items = await db.room.findMany({ where: { floor: { hostelId: query.hostelId, hostel: { instituteId } }, status: 'ACTIVE' }, select: { id: true, number: true, floor: { select: { label: true, hostel: { select: { name: true } } } } }, orderBy: [{ floor: { label: 'asc' } }, { number: 'asc' }], take: 500 })
     res.json({ items })
   })
 
@@ -575,7 +584,8 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
   })
   eventRouter.post('/release/preview', limited, async (req, res) => res.json(await releasePreview(db, await eventById(db, eventId(req.params)))))
   eventRouter.post('/release/confirm', limited, async (req, res) => {
-    res.json(await write(async tx => publish(tx, await eventById(tx, eventId(req.params)), actor(res.locals).id, req.body)))
+    res.json(await inventoryWrite(db, async tx => publish(tx, await eventById(tx, eventId(req.params)), actor(res.locals).id, req.body),
+      { maxWait: 20_000, timeout: 60_000 }))
   })
   eventRouter.post('/release/file', limited, file, async (req, res) => {
     await eventById(db, eventId(req.params))
@@ -968,7 +978,8 @@ export function createImmersions(db: PrismaClient, auth: ReturnType<typeof creat
   })
   student.post('/bookings/:bookingId/pass/issue', limited, async (req, res) => {
     const bookingId = parse(passIdSchema, req.params.bookingId)
-    res.status(201).json(await write(tx => issueDigitalPass(tx, actor(res.locals).id, bookingId)))
+    const input = parse(issuePassInput, { ...req.body, bookingId })
+    res.status(201).json(await write(tx => issueDigitalPass(tx, actor(res.locals).id, bookingId, { reissue: input.reissue })))
   })
   student.post('/bookings/:bookingId/pass.pdf', limited, async (req, res) => {
     const bookingId = parse(passIdSchema, req.params.bookingId)

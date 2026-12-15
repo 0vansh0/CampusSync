@@ -17,7 +17,7 @@ const authHeaders = { Origin: config.APP_ORIGIN, 'X-Campus-Request': '1' }
 const password = process.env.DEMO_PASSWORD
 if (!password) throw new Error('The disposable QA runner must provide DEMO_PASSWORD.')
 
-type StudentSession = { id: string; token: string }
+type StudentSession = { id: string; token: string; instituteId: string | null }
 type SyntheticBooking = { id: string; reference: string; phaseId: string; bedId: string }
 let studentA: StudentSession
 let studentB: StudentSession
@@ -36,7 +36,7 @@ function bearer(session: StudentSession) { return { Authorization: session.token
 async function login(account: string): Promise<StudentSession> {
   const response = await api.post('/api/auth/login').set(authHeaders)
     .send({ email: `${account}@campussync.example`, password }).expect(200)
-  return { id: response.body.user.id as string, token: `Bearer ${response.body.accessToken as string}` }
+  return { id: response.body.user.id as string, token: `Bearer ${response.body.accessToken as string}`, instituteId: response.body.user.instituteId as string | null }
 }
 
 async function createConfirmedBooking(session: StudentSession): Promise<SyntheticBooking> {
@@ -217,6 +217,18 @@ describe.sequential('student assistant PostgreSQL-backed HTTP authorization', ()
     expect(studentAList.body.items.map((item: { reference: string }) => item.reference)).not.toContain(bookingC.reference)
     const studentAPassForC = await api.get(`/api/immersion/student/bookings/${bookingC.id}/pass`).set(bearer(studentA)).expect(200)
     expect(studentAPassForC.body).toBeNull()
+  })
+
+  it('scopes administrator workspace searches and immersion selection to the session institute', async () => {
+    expect(admin.instituteId).toBe('demo-institute')
+    const crossInstituteSearch = await api.get('/api/admin/search?q=QA-INSTITUTE-B-BOOKING-C').set(bearer(admin)).expect(200)
+    expect(crossInstituteSearch.body.items).toEqual([])
+    const crossInstituteOverview = await api.get('/api/admin/overview?eventId=qa-event-institute-b').set(bearer(admin)).expect(404)
+    expect(crossInstituteOverview.body.code).toBe('IMMERSION_NOT_FOUND')
+    const scopedHostels = await api.get('/api/admin/hostels').set(bearer(admin)).expect(200)
+    expect(JSON.stringify(scopedHostels.body)).not.toContain('Synthetic Institute B Hostel')
+    const ownOverview = await api.get('/api/admin/overview').set(bearer(admin)).expect(200)
+    expect(ownOverview.body.immersions.every((item: { id: string }) => item.id !== 'qa-event-institute-b')).toBe(true)
   })
 
   it.each([

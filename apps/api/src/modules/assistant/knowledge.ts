@@ -8,3 +8,5 @@ export interface ApprovedKnowledgeSource {
 export const approvedKnowledgeSource: ApprovedKnowledgeSource = {
   async search() { return [] },
 }
+
+export const policyCorpusNotice = 'Official CampusSync policy documents are not connected yet. This assistant cannot verify policy wording, deadlines, or institutional requirements.'

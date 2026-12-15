@@ -19,8 +19,13 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
   const router = Router()
   const events = { id: true, name: true, location: true, startsAt: true, endsAt: true, isDemo: true } as const
   const metric = (label: string, value: number) => ({ label, value })
+  const adminInstituteId = (response: { locals: { user?: Identity } }) => {
+    const instituteId = response.locals.user?.instituteId
+    if (!instituteId) throw new ApiError(403, 'ADMIN_INSTITUTE_SCOPE_REQUIRED', 'This administrator account has no institute assignment.')
+    return instituteId
+  }
 
-  async function inventory(hostelId?: string) {
+  async function inventory(instituteId: string, hostelId?: string) {
     return db.$queryRaw<Array<{ id: string; name: string; audience: string; isDemo: boolean; blocks: number; floors: number; rooms: number; beds: number }>>`
       SELECT h.id, h.name, h.audience, h."isDemo",
         (SELECT count(*)::int FROM "HostelBlock" WHERE "hostelId" = h.id) AS blocks,
@@ -31,7 +36,7 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
       LEFT JOIN "Floor" f ON f."hostelId" = h.id
       LEFT JOIN "Room" r ON r."floorId" = f.id
       LEFT JOIN "Bed" b ON b."roomId" = r.id
-      WHERE (${hostelId ?? null}::text IS NULL OR h.id = ${hostelId ?? null})
+      WHERE h."instituteId" = ${instituteId} AND (${hostelId ?? null}::text IS NULL OR h.id = ${hostelId ?? null})
       GROUP BY h.id
       ORDER BY h.name
     `
@@ -183,11 +188,15 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
   })
 
   router.get('/admin/integrations/health', auth.authenticate, auth.authorize('ADMIN'), async (_request, response) => {
+    const instituteId = adminInstituteId(response)
     await db.$queryRaw`SELECT 1`
     const providers = configuredCommunicationProviders()
+    const instituteDeliveryWhere: Prisma.NotificationDeliveryWhereInput = { notification: { user: { OR: [
+      { instituteId }, { student: { batch: { programme: { instituteId } } } }, { staff: { hostel: { instituteId } } },
+    ] } } }
     const [deliveryCounts, oldestPending, workerRows] = await Promise.all([
-      db.notificationDelivery.groupBy({ by: ['channel', 'status'], _count: { _all: true } }),
-      db.notificationDelivery.findFirst({ where: { status: 'PENDING' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }),
+      db.notificationDelivery.groupBy({ by: ['channel', 'status'], where: instituteDeliveryWhere, _count: { _all: true } }),
+      db.notificationDelivery.findFirst({ where: { ...instituteDeliveryWhere, status: 'PENDING' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { createdAt: true } }),
       db.$queryRaw<Array<{ status: string; heartbeatAt: Date; lastJobSuccessAt: Date | null; lastFailureCode: string | null; leaseUntil: Date }>>`
         SELECT "status", "heartbeatAt", "lastJobSuccessAt", "lastFailureCode", "leaseUntil"
         FROM "WorkerHeartbeat" WHERE "id" = 'background'
@@ -315,7 +324,7 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
       department: { select: { id: true, name: true } },
       counterAssignments: { where: { counter: { status: 'ACTIVE' } }, select: { counter: { select: { id: true, name: true, hostelId: true, phase: { select: { name: true } } } }, canCheckIn: true, canIssueKeys: true } },
     } })
-    const hostel = assignment?.hostelId ? (await inventory(assignment.hostelId))[0] : null
+    const hostel = assignment?.hostelId && user.instituteId ? (await inventory(user.instituteId, assignment.hostelId))[0] : null
     response.json({
       metrics: [metric('Assigned hostels', hostel ? 1 : 0), metric('Rooms', hostel?.rooms ?? 0), metric('Beds', hostel?.beds ?? 0)],
       staff: assignment ? { title: assignment.title, department: assignment.department, counters: assignment.counterAssignments.map(row => ({ ...row.counter, canCheckIn: row.canCheckIn, canIssueKeys: row.canIssueKeys })) } : null,
@@ -325,25 +334,28 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
 
   router.use('/admin', auth.authenticate, auth.authorize('ADMIN'))
   router.get('/admin/privacy/requests', async (request, response) => {
+    const instituteId = adminInstituteId(response)
     const status = z.enum(['PENDING', 'APPROVED', 'DENIED', 'EXECUTED']).optional().parse(request.query.status)
-    const items = await db.studentPrivacyRequest.findMany({ where: status ? { status } : { status: { in: ['PENDING', 'APPROVED'] } }, orderBy: { requestedAt: 'asc' }, take: 100,
+    const items = await db.studentPrivacyRequest.findMany({ where: { ...(status ? { status } : { status: { in: ['PENDING', 'APPROVED'] } }), user: { student: { batch: { programme: { instituteId } } } } }, orderBy: { requestedAt: 'asc' }, take: 100,
       select: { id: true, status: true, requestedAt: true, reviewedAt: true, decisionNote: true, user: { select: { name: true, email: true, student: { select: { registrationNo: true } } } } } })
     response.set('Cache-Control', 'no-store').json({ items })
   })
   router.patch('/admin/privacy/requests/:requestId', async (request, response) => {
+    const instituteId = adminInstituteId(response)
     const input = z.object({ decision: z.enum(['APPROVED', 'DENIED']), note: z.string().trim().max(500).optional() }).strict().safeParse(request.body)
     if (!input.success) throw new ApiError(400, 'INVALID_PRIVACY_DECISION', 'Provide an approval or denial and an optional review note.')
     const user = response.locals.user as Identity
-    const result = await db.studentPrivacyRequest.updateMany({ where: { id: request.params.requestId, status: 'PENDING' }, data: { status: input.data.decision, reviewedById: user.id, reviewedAt: new Date(), decisionNote: input.data.note ?? null } })
+    const result = await db.studentPrivacyRequest.updateMany({ where: { id: request.params.requestId, status: 'PENDING', user: { student: { batch: { programme: { instituteId } } } } }, data: { status: input.data.decision, reviewedById: user.id, reviewedAt: new Date(), decisionNote: input.data.note ?? null } })
     if (!result.count) throw new ApiError(404, 'PRIVACY_REQUEST_NOT_FOUND', 'The pending privacy request was not found.')
     await db.auditLog.create({ data: { actorId: user.id, action: `STUDENT_PRIVACY_REQUEST_${input.data.decision}`, targetType: 'StudentPrivacyRequest', targetId: request.params.requestId } })
     response.status(204).end()
   })
   router.post('/admin/privacy/requests/:requestId/execute', async (request, response) => {
+    const instituteId = adminInstituteId(response)
     const user = response.locals.user as Identity
     await db.$transaction(async tx => {
       const privacyRequest = await tx.studentPrivacyRequest.findFirst({
-        where: { id: request.params.requestId, status: 'APPROVED' },
+        where: { id: request.params.requestId, status: 'APPROVED', user: { student: { batch: { programme: { instituteId } } } } },
         include: { user: { include: { student: { include: { bookings: { include: {
           admission: { include: { keyCustodies: true, checkout: true } },
         } } } } } } },
@@ -370,8 +382,9 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
     response.status(204).end()
   })
   router.get('/admin/overview', async (request, response) => {
+    const instituteId = adminInstituteId(response)
     const query = z.object({ eventId: z.string().trim().min(1).optional(), phaseId: z.string().trim().min(1).optional() }).strict().parse(request.query)
-    const eventWhere: Prisma.ImmersionEventWhereInput = { managed: true, status: { notIn: ['DRAFT', 'CANCELLED', 'ARCHIVED'] } }
+    const eventWhere: Prisma.ImmersionEventWhereInput = { managed: true, programme: { instituteId }, status: { notIn: ['DRAFT', 'CANCELLED', 'ARCHIVED'] } }
     const eventSelect = {
       id: true, name: true, status: true, startsAt: true, endsAt: true, timezone: true,
       programme: { select: { instituteId: true } },
@@ -457,19 +470,20 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
   })
   const adminSearchLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false })
   router.get('/admin/search', adminSearchLimiter, async (request, response) => {
+    const instituteId = adminInstituteId(response)
     const input = z.object({ q: z.string().trim().min(2).max(80) }).strict().safeParse(request.query)
     if (!input.success) throw new ApiError(400, 'INVALID_SEARCH', 'Enter at least two characters to search.')
     const q = input.data.q
     const registrationNo = q.toLocaleUpperCase()
     const [students, bookings, hostels, rooms, beds, events, tickets, phases, maintenance, departments, staff, changes, swaps, waitlist] = await Promise.all([
-      db.studentProfile.findMany({ where: { OR: [
+      db.studentProfile.findMany({ where: { batch: { programme: { instituteId } }, OR: [
         { user: { name: { contains: q, mode: 'insensitive' } } },
         { registrationNo: { equals: registrationNo } },
       ] }, take: 5, orderBy: [{ registrationNo: 'asc' }, { id: 'asc' }], select: {
         id: true, registrationNo: true, user: { select: { name: true } },
       } }),
       db.studentBooking.findMany({
-        where: { OR: [
+        where: { event: { programme: { instituteId } }, OR: [
           { reference: { contains: q, mode: 'insensitive' } },
           { student: { registrationNo: { equals: registrationNo } } },
         ] },
@@ -491,11 +505,11 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
           },
         },
       }),
-      db.hostel.findMany({ where: { OR: [ { name: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } } ] }, take: 5, orderBy: { name: 'asc' }, select: { id: true, name: true, code: true } }),
-      db.room.findMany({ where: { number: { contains: q, mode: 'insensitive' } }, take: 5, orderBy: [{ number: 'asc' }, { id: 'asc' }], select: {
+      db.hostel.findMany({ where: { instituteId, OR: [ { name: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } } ] }, take: 5, orderBy: { name: 'asc' }, select: { id: true, name: true, code: true } }),
+      db.room.findMany({ where: { floor: { hostel: { instituteId } }, number: { contains: q, mode: 'insensitive' } }, take: 5, orderBy: [{ number: 'asc' }, { id: 'asc' }], select: {
         id: true, number: true, floor: { select: { label: true, hostel: { select: { id: true, name: true } }, block: { select: { name: true } } } },
       } }),
-      db.bed.findMany({ where: { label: { contains: q, mode: 'insensitive' } }, take: 5, orderBy: [{ label: 'asc' }, { id: 'asc' }], select: {
+      db.bed.findMany({ where: { room: { floor: { hostel: { instituteId } } }, label: { contains: q, mode: 'insensitive' } }, take: 5, orderBy: [{ label: 'asc' }, { id: 'asc' }], select: {
         id: true,
         label: true,
         room: {
@@ -505,25 +519,25 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
           },
         },
       } }),
-      db.immersionEvent.findMany({ where: { managed: true, name: { contains: q, mode: 'insensitive' } }, take: 5, orderBy: [{ startsAt: 'desc' }, { id: 'asc' }], select: { id: true, name: true, status: true } }),
-      db.supportTicket.findMany({ where: { confidential: false, OR: [
+      db.immersionEvent.findMany({ where: { managed: true, programme: { instituteId }, name: { contains: q, mode: 'insensitive' } }, take: 5, orderBy: [{ startsAt: 'desc' }, { id: 'asc' }], select: { id: true, name: true, status: true } }),
+      db.supportTicket.findMany({ where: { confidential: false, OR: [{ hostel: { instituteId } }, { phase: { event: { programme: { instituteId } } } }, { student: { batch: { programme: { instituteId } } } }], AND: [{ OR: [
         { reference: { contains: q, mode: 'insensitive' } }, { subject: { contains: q, mode: 'insensitive' } },
-      ] }, take: 5, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], select: { id: true, reference: true, subject: true, status: true } }),
-      db.immersionPhase.findMany({ where: { event: { managed: true }, OR: [{ name: { contains: q, mode: 'insensitive' } }, { event: { name: { contains: q, mode: 'insensitive' } } }] }, take: 5, orderBy: [{ accommodationStart: 'desc' }, { id: 'asc' }], select: { id: true, name: true, event: { select: { id: true, name: true } } } }),
-      db.maintenanceTask.findMany({ where: { ticket: { confidential: false, OR: [{ reference: { contains: q, mode: 'insensitive' } }, { subject: { contains: q, mode: 'insensitive' } }] } }, take: 5, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], select: { id: true, status: true, ticket: { select: { id: true, reference: true, subject: true } }, department: { select: { name: true } } } }),
-      db.maintenanceDepartment.findMany({ where: { OR: [{ name: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } }] }, take: 5, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, code: true } }),
-      db.staffProfile.findMany({ where: { user: { name: { contains: q, mode: 'insensitive' }, role: 'STAFF' } }, take: 5, orderBy: [{ user: { name: 'asc' } }, { id: 'asc' }], select: { id: true, user: { select: { name: true } }, hostel: { select: { name: true } }, department: { select: { name: true } } } }),
-      db.roomChangeRequest.findMany({ where: { OR: [
+      ] }] }, take: 5, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], select: { id: true, reference: true, subject: true, status: true } }),
+      db.immersionPhase.findMany({ where: { event: { managed: true, programme: { instituteId } }, OR: [{ name: { contains: q, mode: 'insensitive' } }, { event: { name: { contains: q, mode: 'insensitive' } } }] }, take: 5, orderBy: [{ accommodationStart: 'desc' }, { id: 'asc' }], select: { id: true, name: true, event: { select: { id: true, name: true } } } }),
+      db.maintenanceTask.findMany({ where: { ticket: { confidential: false, OR: [{ hostel: { instituteId } }, { phase: { event: { programme: { instituteId } } } }, { student: { batch: { programme: { instituteId } } } }], AND: [{ OR: [{ reference: { contains: q, mode: 'insensitive' } }, { subject: { contains: q, mode: 'insensitive' } }] }] } }, take: 5, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], select: { id: true, status: true, ticket: { select: { id: true, reference: true, subject: true } }, department: { select: { name: true } } } }),
+      db.maintenanceDepartment.findMany({ where: { instituteId, OR: [{ name: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } }] }, take: 5, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, code: true } }),
+      db.staffProfile.findMany({ where: { hostel: { instituteId }, user: { name: { contains: q, mode: 'insensitive' }, role: 'STAFF' } }, take: 5, orderBy: [{ user: { name: 'asc' } }, { id: 'asc' }], select: { id: true, user: { select: { name: true } }, hostel: { select: { name: true } }, department: { select: { name: true } } } }),
+      db.roomChangeRequest.findMany({ where: { phase: { event: { programme: { instituteId } } }, OR: [
         { student: { registrationNo: { equals: registrationNo } } },
         { student: { user: { name: { contains: q, mode: 'insensitive' } } } },
       ] }, take: 5, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], select: { id: true, status: true, student: { select: { registrationNo: true, user: { select: { name: true } } } }, phase: { select: { name: true, event: { select: { id: true, name: true } } } } } }),
-      db.roomSwapRequest.findMany({ where: { OR: [
+      db.roomSwapRequest.findMany({ where: { phase: { event: { programme: { instituteId } } }, OR: [
         { initiatorStudent: { registrationNo: { equals: registrationNo } } },
         { initiatorStudent: { user: { name: { contains: q, mode: 'insensitive' } } } },
         { recipientStudent: { registrationNo: { equals: registrationNo } } },
         { recipientStudent: { user: { name: { contains: q, mode: 'insensitive' } } } },
       ] }, take: 5, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], select: { id: true, status: true, initiatorStudent: { select: { registrationNo: true, user: { select: { name: true } } } }, phase: { select: { name: true, event: { select: { id: true, name: true } } } } } }),
-      db.bookingWaitlistEntry.findMany({ where: { OR: [
+      db.bookingWaitlistEntry.findMany({ where: { event: { programme: { instituteId } }, OR: [
         { student: { registrationNo: { equals: registrationNo } } },
         { student: { user: { name: { contains: q, mode: 'insensitive' } } } },
         { event: { name: { contains: q, mode: 'insensitive' } } },
@@ -548,6 +562,7 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
     response.json({ items })
   })
   router.get('/admin/audit-log', async (request, response) => {
+    const instituteId = adminInstituteId(response)
     const query = z.object({
       page: z.coerce.number().int().min(1).max(10000).default(1),
       limit: z.coerce.number().int().min(1).max(100).default(25),
@@ -559,17 +574,27 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
     const to = query.to ? new Date(`${query.to}T23:59:59.999+05:30`) : undefined
     const dateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' })
     if ((from && (Number.isNaN(from.getTime()) || dateFormatter.format(from) !== query.from)) || (to && (Number.isNaN(to.getTime()) || dateFormatter.format(to) !== query.to))) throw new ApiError(400, 'INVALID_AUDIT_DATE', 'Enter valid calendar dates.')
+    const [scopedImmersions, scopedHostels, scopedAdmins] = await Promise.all([
+      db.immersionEvent.findMany({ where: { programme: { instituteId } }, select: { id: true } }),
+      db.hostel.findMany({ where: { instituteId }, select: { id: true } }),
+      db.user.findMany({ where: { instituteId, role: 'ADMIN' }, select: { id: true } }),
+    ])
+    const scopeFilters: Prisma.AuditLogWhereInput[] = [
+      ...(scopedImmersions.length ? [{ immersionId: { in: scopedImmersions.map(item => item.id) } }] : []),
+      ...(scopedHostels.length ? [{ inventoryHostelId: { in: scopedHostels.map(item => item.id) } }] : []),
+      ...(scopedAdmins.length ? [{ actorId: { in: scopedAdmins.map(item => item.id) } }] : []),
+    ]
     const where: Prisma.AuditLogWhereInput = {
+      AND: [{ OR: scopeFilters }, ...(query.q ? [{ OR: [
+        { action: { contains: query.q, mode: 'insensitive' as const } },
+        { targetType: { contains: query.q, mode: 'insensitive' as const } },
+        { targetId: { contains: query.q, mode: 'insensitive' as const } },
+        { actor: { name: { contains: query.q, mode: 'insensitive' as const } } },
+      ] }] : [])],
       createdAt: { gte: from, lte: to },
       action: query.action ? { contains: query.action, mode: 'insensitive' } : undefined,
       targetType: query.resource ? { contains: query.resource, mode: 'insensitive' } : undefined,
       actor: query.actor ? { name: { contains: query.actor, mode: 'insensitive' } } : undefined,
-      ...(query.q ? { OR: [
-        { action: { contains: query.q, mode: 'insensitive' } },
-        { targetType: { contains: query.q, mode: 'insensitive' } },
-        { targetId: { contains: query.q, mode: 'insensitive' } },
-        { actor: { name: { contains: query.q, mode: 'insensitive' } } },
-      ] } : {}),
     }
     const [items, total] = await db.$transaction([
       db.auditLog.findMany({ where, skip: (query.page - 1) * query.limit, take: query.limit, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true, action: true, targetType: true, targetId: true, createdAt: true, actor: { select: { id: true, name: true, role: true } }, immersionId: true, inventoryHostelId: true } }),
@@ -578,22 +603,25 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
     response.json({ items, total, page: query.page, limit: query.limit })
   })
   router.get('/admin/dashboard', async (_request, response) => {
+    const instituteId = adminInstituteId(response)
     const [students, hostels, rooms, beds, upcoming] = await db.$transaction([
-      db.studentProfile.count(), db.hostel.count(), db.room.count(), db.bed.count(),
-      db.immersionEvent.findMany({ where: { endsAt: { gte: new Date() } }, select: events, orderBy: { startsAt: 'asc' }, take: 5 }),
+      db.studentProfile.count({ where: { batch: { programme: { instituteId } } } }), db.hostel.count({ where: { instituteId } }),
+      db.room.count({ where: { floor: { hostel: { instituteId } } } }), db.bed.count({ where: { room: { floor: { hostel: { instituteId } } } } }),
+      db.immersionEvent.findMany({ where: { programme: { instituteId }, endsAt: { gte: new Date() } }, select: events, orderBy: { startsAt: 'asc' }, take: 5 }),
     ])
     response.json({ metrics: [metric('Students', students), metric('Hostels', hostels), metric('Rooms', rooms), metric('Beds', beds)], events: upcoming })
   })
   router.get('/admin/hostels', async (_request, response) => {
-    const result = await inventory()
+    const result = await inventory(adminInstituteId(response))
     await db.auditLog.create({ data: { actorId: response.locals.user.id, action: 'ADMIN_VIEW_HOSTELS' } })
     response.json(result)
   })
   router.get('/admin/students', async (_request, response) => {
+    const instituteId = adminInstituteId(response)
     const [total, students] = await db.$transaction([
-      db.studentProfile.count(),
+      db.studentProfile.count({ where: { batch: { programme: { instituteId } } } }),
       db.studentProfile.findMany({
-        take: 50, orderBy: { registrationNo: 'asc' },
+        where: { batch: { programme: { instituteId } } }, take: 50, orderBy: { registrationNo: 'asc' },
         select: { registrationNo: true, user: { select: { name: true, email: true, isDemo: true } }, batch: { select: { name: true, programme: { select: { name: true } } } } },
       }),
     ])
@@ -601,6 +629,7 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
     response.json({ total, students })
   })
   router.get('/admin/students/overview', async (request, response) => {
+    const instituteId = adminInstituteId(response)
     const querySchema = z.object({
       q: z.string().trim().max(120).optional(),
       phase: z.enum(['ALL', 'PHASE_1', 'PHASE_2']).default('ALL'),
@@ -612,7 +641,7 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
     if (!parsed.success) throw new ApiError(400, 'INVALID_QUERY', 'Student directory filters are invalid.')
     const { q, phase, category, page, limit } = parsed.data
     const event = await db.immersionEvent.findFirst({
-      where: { name: 'December 2026 Campus Immersion' },
+      where: { name: 'December 2026 Campus Immersion', programme: { instituteId } },
       select: { id: true, phases: { select: { id: true, number: true } } },
     })
     const phaseOne = event?.phases.find(item => item.number === 1)
@@ -628,9 +657,9 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
       phaseId: phase === 'PHASE_1' ? phaseOne?.id ?? '__no_phase_1__' : phaseTwo?.id ?? '__no_phase_2__',
       state: { in: [...eligibleStates] },
     } } }
-    const where = { ...searchFilter, ...(normalizedCategory ? { accommodationCategory: { equals: normalizedCategory, mode: 'insensitive' as const } } : {}), ...phaseFilter }
+    const where = { batch: { programme: { instituteId } }, ...searchFilter, ...(normalizedCategory ? { accommodationCategory: { equals: normalizedCategory, mode: 'insensitive' as const } } : {}), ...phaseFilter }
     const [allTotal, total, students, verified, phaseOneCount, phaseTwoCount, menCount, womenCount, distribution] = await Promise.all([
-      db.studentProfile.count(),
+      db.studentProfile.count({ where: { batch: { programme: { instituteId } } } }),
       db.studentProfile.count({ where }),
       db.studentProfile.findMany({
         where, skip: (page - 1) * limit, take: limit, orderBy: [{ registrationNo: 'asc' }, { id: 'asc' }],
@@ -642,11 +671,11 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
           phaseEligibility: { where: { state: { in: [...eligibleStates] }, ...(event ? { phase: { eventId: event.id } } : {}) }, select: { phase: { select: { number: true } } } },
         },
       }),
-      db.studentProfile.count({ where: { verification: 'VERIFIED', academicStatus: 'ACTIVE' } }),
-      phaseOne ? db.phaseEligibility.count({ where: { phaseId: phaseOne.id, state: { in: [...eligibleStates] }, student: { verification: 'VERIFIED', academicStatus: 'ACTIVE' } } }) : Promise.resolve(0),
-      phaseTwo ? db.phaseEligibility.count({ where: { phaseId: phaseTwo.id, state: { in: [...eligibleStates] }, student: { verification: 'VERIFIED', academicStatus: 'ACTIVE' } } }) : Promise.resolve(0),
-      db.studentProfile.count({ where: { accommodationCategory: { equals: 'MEN', mode: 'insensitive' } } }),
-      db.studentProfile.count({ where: { accommodationCategory: { equals: 'WOMEN', mode: 'insensitive' } } }),
+      db.studentProfile.count({ where: { batch: { programme: { instituteId } }, verification: 'VERIFIED', academicStatus: 'ACTIVE' } }),
+      phaseOne ? db.phaseEligibility.count({ where: { phaseId: phaseOne.id, state: { in: [...eligibleStates] }, student: { batch: { programme: { instituteId } }, verification: 'VERIFIED', academicStatus: 'ACTIVE' } } }) : Promise.resolve(0),
+      phaseTwo ? db.phaseEligibility.count({ where: { phaseId: phaseTwo.id, state: { in: [...eligibleStates] }, student: { batch: { programme: { instituteId } }, verification: 'VERIFIED', academicStatus: 'ACTIVE' } } }) : Promise.resolve(0),
+      db.studentProfile.count({ where: { batch: { programme: { instituteId } }, accommodationCategory: { equals: 'MEN', mode: 'insensitive' } } }),
+      db.studentProfile.count({ where: { batch: { programme: { instituteId } }, accommodationCategory: { equals: 'WOMEN', mode: 'insensitive' } } }),
       db.$queryRaw<Array<{ programme: string; code: string; semester: number | null; specialization: string | null; total: number; phaseOne: number; phaseTwo: number }>>`
         SELECT p.name AS programme, p.code,
           sem.ordinal AS semester, s."specializationCode" AS specialization,
@@ -659,7 +688,7 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
         LEFT JOIN "Semester" sem ON sem.id = s."semesterId"
         LEFT JOIN "PhaseEligibility" e1 ON e1."studentId" = s.id AND e1."phaseId" = ${phaseOne?.id ?? null} AND e1.state IN ('ELIGIBLE', 'MANUALLY_APPROVED')
         LEFT JOIN "PhaseEligibility" e2 ON e2."studentId" = s.id AND e2."phaseId" = ${phaseTwo?.id ?? null} AND e2.state IN ('ELIGIBLE', 'MANUALLY_APPROVED')
-        WHERE s.verification = 'VERIFIED' AND s."academicStatus" = 'ACTIVE'
+        WHERE p."instituteId" = ${instituteId} AND s.verification = 'VERIFIED' AND s."academicStatus" = 'ACTIVE'
         GROUP BY p.id, p.name, p.code, sem.ordinal, s."specializationCode"
         ORDER BY p.name, sem.ordinal, s."specializationCode"
       `,
@@ -679,7 +708,7 @@ export function createWorkspace(db: PrismaClient, auth: ReturnType<typeof create
     })
   })
   router.get('/admin/immersions', async (_request, response) => {
-    const result = await db.immersionEvent.findMany({ select: events, orderBy: { startsAt: 'asc' } })
+    const result = await db.immersionEvent.findMany({ where: { programme: { instituteId: adminInstituteId(response) } }, select: events, orderBy: { startsAt: 'asc' } })
     await db.auditLog.create({ data: { actorId: response.locals.user.id, action: 'ADMIN_VIEW_IMMERSIONS' } })
     response.json(result)
   })

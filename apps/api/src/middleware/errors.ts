@@ -16,6 +16,8 @@ export const handleError: ErrorRequestHandler = (error, _request, response, next
     return
   }
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    log('error', 'http.request.failed', { status: 500, errorCategory: 'PrismaClientKnownRequestError', prismaCode: error.code,
+      databaseCode: typeof error.meta?.code === 'string' ? error.meta.code : undefined })
     if (error.code === 'P2010' && error.meta?.code === '23P01') {
       response.status(409).json({ error: { code: 'STAY_OVERLAP', message: 'A bed is already released for an overlapping stay.' } })
       return

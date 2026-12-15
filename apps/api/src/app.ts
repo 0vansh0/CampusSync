@@ -37,22 +37,27 @@ export function createApp(db: PrismaClient, config: Config) {
     response.json({ status: 'ok' })
   })
   const readiness = async (_request: express.Request, response: express.Response) => {
+    let database: 'available' | 'unavailable' = 'unavailable'
+    let worker: 'healthy' | 'unhealthy' | 'not_required' | 'unknown' = config.REQUIRE_BACKGROUND_WORKER ? 'unknown' : 'not_required'
     try {
       await bounded(db.$queryRaw`SELECT 1`)
+      database = 'available'
       if (config.REQUIRE_BACKGROUND_WORKER) {
-        const workers = await bounded(db.$queryRaw<Array<{ status: string; heartbeatAt: Date; lastJobSuccessAt: Date | null; leaseUntil: Date }>>`
-          SELECT "status", "heartbeatAt", "lastJobSuccessAt", "leaseUntil" FROM "WorkerHeartbeat" WHERE "id" = 'background'
-        `)
-        const worker = workers[0]
-        const now = Date.now()
-        if (!worker || worker.status !== 'RUNNING' || !worker.lastJobSuccessAt || now - worker.lastJobSuccessAt.getTime() > 45_000 || worker.leaseUntil.getTime() <= now || now - worker.heartbeatAt.getTime() > 45_000) {
-          response.status(503).json({ status: 'not_ready' })
-          return
+        try {
+          const workers = await bounded(db.$queryRaw<Array<{ status: string; heartbeatAt: Date; lastJobSuccessAt: Date | null; leaseUntil: Date }>>`
+            SELECT "status", "heartbeatAt", "lastJobSuccessAt", "leaseUntil" FROM "WorkerHeartbeat" WHERE "id" = 'background'
+          `)
+          const heartbeat = workers[0]
+          const now = Date.now()
+          worker = heartbeat && heartbeat.status === 'RUNNING' && heartbeat.lastJobSuccessAt && now - heartbeat.lastJobSuccessAt.getTime() <= 45_000 && heartbeat.leaseUntil.getTime() > now && now - heartbeat.heartbeatAt.getTime() <= 45_000 ? 'healthy' : 'unhealthy'
+        } catch {
+          worker = 'unhealthy'
         }
       }
-      response.json({ status: 'ok' })
+      const ready = database === 'available' && (worker === 'healthy' || worker === 'not_required')
+      response.status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'not_ready', database, worker })
     } catch {
-      response.status(503).json({ status: 'not_ready' })
+      response.status(503).json({ status: 'not_ready', database: 'unavailable', worker })
     }
   }
   app.get(['/api/health', '/api/health/ready'], readiness)

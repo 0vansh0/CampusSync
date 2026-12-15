@@ -6,6 +6,7 @@ export interface Identity {
   email: string
   role: Role
   isDemo: boolean
+  instituteId: string | null
 }
 
 export interface Session {

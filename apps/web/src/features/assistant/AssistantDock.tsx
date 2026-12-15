@@ -5,14 +5,14 @@ import { Bot, Expand, Minimize2, Send, Trash2, X } from 'lucide-react'
 import type { Identity, Role } from '@campussync/shared'
 import { askAssistant, createAssistantConversation, getLatestAssistantConversation, removeAssistantConversation, sendAssistantConversationMessage, type AssistantLocale, type AssistantReply } from '@/services/assistant'
 import { useAssistantState } from './state'
+import i18n from '@/i18n'
 
 type Entry = { id: string; kind: 'user' | 'assistant'; text: string; reply?: AssistantReply }
 
 const copy = {
-  en: { title: (role: Role) => role === 'ADMIN' ? 'Administrator Copilot' : 'CampusSync Assistant', unavailable: (role: Role) => role === 'ADMIN' ? 'Institute scope unavailable · analytics disabled' : 'AI unavailable · live data only', disclaimer: 'Assistant summaries may be incomplete. Verify records before acting.', intro: 'Ask about information available to your account. Supported answers use current CampusSync records; unsupported information is identified clearly.', adminIntro: 'Institute-scoped assistant analytics are unavailable for this account. Use the existing admin dashboard for records you are authorized to view.', placeholder: 'Ask a question…', send: 'Send', clear: 'Clear conversation', close: 'Close assistant', minimize: 'Minimize', expand: 'Expand', prompt: (role: Role) => role === 'STUDENT' ? ['Show my booking', 'Check my pass status', 'Find eligible accommodation'] : role === 'STAFF' ? ['Show expected arrivals', 'Which rooms are ready?', 'Show turnover schedule'] : ['Summarize an immersion', 'Show inventory', 'What approvals are pending'], error: 'Could not retrieve live information. Check the service and retry.', empty: 'Ask a question or choose a suggestion.', source: 'Source', updated: 'Updated', nav: 'Open workflow', readOnly: 'Read-only · no actions performed' },
-  hi: { title: (role: Role) => role === 'ADMIN' ? 'प्रशासक सहायक' : 'CampusSync सहायक', unavailable: (role: Role) => role === 'ADMIN' ? 'संस्थान अनुमति-क्षेत्र अनुपलब्ध · विश्लेषण बंद' : 'AI उपलब्ध नहीं · केवल लाइव डेटा', disclaimer: 'सहायक का सार अधूरा हो सकता है। कार्रवाई से पहले रिकॉर्ड जाँचें।', intro: 'अपने खाते के लिए उपलब्ध जानकारी पूछें। समर्थित उत्तर वर्तमान CampusSync रिकॉर्ड का उपयोग करते हैं; अनुपलब्ध जानकारी स्पष्ट बताई जाएगी।', adminIntro: 'इस खाते के लिए संस्थान-आधारित सहायक विश्लेषण उपलब्ध नहीं हैं। अधिकृत रिकॉर्ड देखने के लिए मौजूदा एडमिन डैशबोर्ड उपयोग करें।', placeholder: 'अपना प्रश्न पूछें…', send: 'भेजें', clear: 'बातचीत साफ़ करें', close: 'सहायक बंद करें', minimize: 'छोटा करें', expand: 'बड़ा करें', prompt: (role: Role) => role === 'STUDENT' ? ['मेरी बुकिंग दिखाएँ', 'पास की स्थिति', 'पात्र आवास खोजें'] : role === 'STAFF' ? ['अपेक्षित आगमन', 'कौन से कमरे तैयार हैं?', 'टर्नओवर समय-सारणी'] : ['इमर्शन सारांश', 'इन्वेंटरी दिखाएँ', 'लंबित अनुमोदन'], error: 'लाइव जानकारी नहीं मिली। सेवा जाँचकर पुनः प्रयास करें।', empty: 'प्रश्न पूछें या सुझाव चुनें।', source: 'स्रोत', updated: 'अपडेट', nav: 'कार्यप्रवाह खोलें', readOnly: 'केवल पढ़ना · कोई कार्रवाई नहीं हुई' },
-  hinglish: { title: (role: Role) => role === 'ADMIN' ? 'Administrator Copilot' : 'CampusSync Assistant', unavailable: (role: Role) => role === 'ADMIN' ? 'Institute scope unavailable · analytics disabled' : 'AI available nahi · sirf live data', disclaimer: 'Assistant summary incomplete ho sakta hai. Action se pehle records verify karein.', intro: 'Apne account ke liye available information poochhein. Supported answers current CampusSync records se aate hain; unavailable info clear batayi jayegi.', adminIntro: 'Is account ke liye institute-scoped assistant analytics available nahi. Authorized records ke liye existing admin dashboard use karein.', placeholder: 'Apna sawal poochhein…', send: 'Bhejein', clear: 'Conversation clear karein', close: 'Assistant band karein', minimize: 'Minimize', expand: 'Expand', prompt: (role: Role) => role === 'STUDENT' ? ['Meri booking dikhao', 'Pass status batao', 'Eligible accommodation dhoondo'] : role === 'STAFF' ? ['Expected arrivals dikhao', 'Kaunse rooms ready hain?', 'Turnover schedule dikhao'] : ['Immersion summary', 'Inventory dikhao', 'Pending approvals kya hain'], error: 'Live information nahi mil paayi. Service check karke dobara try karein.', empty: 'Sawal poochhein ya suggestion chunen.', source: 'Source', updated: 'Updated', nav: 'Workflow kholen', readOnly: 'Read-only · koi action nahi hua' },
-} satisfies Record<AssistantLocale, Record<string, unknown>>
+  en: { title: (role: Role) => role === 'ADMIN' ? 'Administrator Copilot' : 'CampusSync Assistant', unavailable: (role: Role) => role === 'ADMIN' ? 'Institute scope unavailable · analytics disabled' : 'Deterministic workflow assistance · no AI provider connected', disclaimer: 'Deterministic workflow assistance uses authorized CampusSync records; no external AI provider is connected. Verify records before acting.', intro: 'Ask about information available to your account. Supported answers use current CampusSync records; unsupported information is identified clearly.', adminIntro: 'Institute-scoped assistant analytics are unavailable for this account. Use the existing admin dashboard for records you are authorized to view.', placeholder: 'Ask a question…', send: 'Send', clear: 'Clear conversation', close: 'Close assistant', minimize: 'Minimize', expand: 'Expand', prompt: (role: Role) => role === 'STUDENT' ? ['Show my booking', 'Check my pass status', 'Find eligible accommodation'] : role === 'STAFF' ? ['Show expected arrivals', 'Which rooms are ready?', 'Show turnover schedule'] : ['Summarize an immersion', 'Show inventory', 'What approvals are pending'], error: 'Could not retrieve live information. Check the service and retry.', empty: 'Ask a question or choose a suggestion.', source: 'Source', updated: 'Updated', nav: 'Open workflow', readOnly: 'Read-only · no actions performed', policyUnavailable: 'Official policy documents are not connected. Policy wording and deadlines cannot be verified.' },
+  hi: { title: (role: Role) => role === 'ADMIN' ? 'प्रशासक सहायक' : 'CampusSync सहायक', unavailable: (role: Role) => role === 'ADMIN' ? 'संस्थान अनुमति-क्षेत्र अनुपलब्ध · विश्लेषण बंद' : 'नियम-आधारित सहायता · AI प्रदाता जुड़ा नहीं है', disclaimer: 'यह नियम-आधारित सहायता अधिकृत CampusSync रिकॉर्ड का उपयोग करती है; कोई बाहरी AI प्रदाता जुड़ा नहीं है। कार्रवाई से पहले रिकॉर्ड जाँचें।', intro: 'अपने खाते के लिए उपलब्ध जानकारी पूछें। समर्थित उत्तर वर्तमान CampusSync रिकॉर्ड का उपयोग करते हैं; अनुपलब्ध जानकारी स्पष्ट बताई जाएगी।', adminIntro: 'इस खाते के लिए संस्थान-आधारित सहायक विश्लेषण उपलब्ध नहीं हैं। अधिकृत रिकॉर्ड देखने के लिए मौजूदा एडमिन डैशबोर्ड उपयोग करें।', placeholder: 'अपना प्रश्न पूछें…', send: 'भेजें', clear: 'बातचीत साफ़ करें', close: 'सहायक बंद करें', minimize: 'छोटा करें', expand: 'बड़ा करें', prompt: (role: Role) => role === 'STUDENT' ? ['मेरी बुकिंग दिखाएँ', 'पास की स्थिति', 'पात्र आवास खोजें'] : role === 'STAFF' ? ['अपेक्षित आगमन', 'कौन से कमरे तैयार हैं?', 'टर्नओवर समय-सारणी'] : ['इमर्शन सारांश', 'इन्वेंटरी दिखाएँ', 'लंबित अनुमोदन'], error: 'लाइव जानकारी नहीं मिली। सेवा जाँचकर पुनः प्रयास करें।', empty: 'प्रश्न पूछें या सुझाव चुनें।', source: 'स्रोत', updated: 'अपडेट', nav: 'कार्यप्रवाह खोलें', readOnly: 'केवल पढ़ना · कोई कार्रवाई नहीं हुई', policyUnavailable: 'आधिकारिक नीति दस्तावेज़ जुड़े नहीं हैं। नीति और समय-सीमाओं की पुष्टि नहीं की जा सकती।' },
+} satisfies Pick<Record<AssistantLocale, Record<string, unknown>>, 'en' | 'hi'>
 
 function timeLabel(value: string, locale: AssistantLocale) {
   try { return new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) }
@@ -20,7 +20,7 @@ function timeLabel(value: string, locale: AssistantLocale) {
 }
 
 export function AssistantDock({ user }: { user: Identity }) {
-  const [locale, setLocale] = useState<AssistantLocale>('en')
+  const [locale, setLocale] = useState<AssistantLocale>(i18n.resolvedLanguage === 'hi' ? 'hi' : 'en')
   const open = useAssistantState(state => state.isOpen)
   const setOpen = useAssistantState(state => state.setOpen)
   const reduceMotion = useReducedMotion()
@@ -34,8 +34,15 @@ export function AssistantDock({ user }: { user: Identity }) {
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const requestRef = useRef<AbortController | null>(null)
-  const labels = copy[locale] as typeof copy.en
+  const labels = copy[locale === 'hi' ? 'hi' : 'en'] as typeof copy.en
   const suggestions = labels.prompt(user.role)
+
+  useEffect(() => {
+    const syncLanguage = (language: string) => setLocale(language === 'hi' ? 'hi' : 'en')
+    syncLanguage(i18n.resolvedLanguage ?? i18n.language)
+    i18n.on('languageChanged', syncLanguage)
+    return () => { i18n.off('languageChanged', syncLanguage) }
+  }, [])
 
   useEffect(() => () => setOpen(false), [setOpen, user.id, user.role])
 
@@ -126,10 +133,10 @@ export function AssistantDock({ user }: { user: Identity }) {
       <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
         <p className="text-xs text-slate-600">{labels.readOnly}</p>
         <div role="group" aria-label={locale === 'hi' ? 'सहायक की भाषा' : locale === 'hinglish' ? 'Assistant ki language' : 'Assistant language'} className="flex items-center gap-1 text-xs">
-          {(['en','hi','hinglish'] as const).map(value => <button type="button" key={value} onClick={() => setLocale(value)} aria-pressed={locale === value} className={`min-h-8 rounded-md px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 ${locale === value ? 'bg-blue-50 font-semibold text-[#03326E]' : 'text-slate-600 hover:bg-slate-100'}`}>{value === 'en' ? 'English' : value === 'hi' ? 'हिन्दी' : 'Hinglish'}</button>)}
+          {(['en','hi'] as const).map(value => <button type="button" key={value} onClick={() => void i18n.changeLanguage(value)} aria-pressed={locale === value} className={`min-h-8 rounded-md px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 ${locale === value ? 'bg-blue-50 font-semibold text-[#03326E]' : 'text-slate-600 hover:bg-slate-100'}`}>{value === 'en' ? 'English' : 'हिन्दी'}</button>)}
         </div>
       </div>
-      <p className="border-b border-slate-100 px-4 py-1.5 text-xs text-slate-600">{labels.disclaimer}</p>
+        <p className="border-b border-slate-100 px-4 py-1.5 text-xs text-slate-600">{labels.disclaimer}</p>
       <div ref={listRef} role="log" aria-live="polite" aria-relevant="additions text" className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-slate-50/70 p-4">
         {!entries.length && <div className="space-y-4"><p className="rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700">{user.role === 'ADMIN' ? labels.adminIntro : labels.intro}</p><div className="flex flex-wrap gap-2">{suggestions.map(prompt => <button type="button" key={prompt} disabled={pending} onClick={() => void submit(undefined, prompt)} className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 hover:border-blue-500 hover:text-[#03326E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700">{prompt}</button>)}</div></div>}
         {entries.map(entry => <article key={entry.id} className={`max-w-[92%] rounded-xl p-3 text-sm leading-6 ${entry.kind === 'user' ? 'ml-auto bg-[#03326E] text-white' : 'border border-slate-200 bg-white text-slate-800'}`}>
@@ -144,7 +151,7 @@ export function AssistantDock({ user }: { user: Identity }) {
         <label htmlFor="assistant-message" className="sr-only">{labels.placeholder}</label>
         <div className="flex items-end gap-2"><textarea id="assistant-message" ref={inputRef} rows={2} maxLength={1200} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit() } }} placeholder={labels.placeholder} className="max-h-32 min-h-11 flex-1 resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200" />
           <button type="submit" disabled={pending || !draft.trim()} aria-label={labels.send} className="grid size-11 shrink-0 place-items-center rounded-lg bg-[#03326E] text-white hover:bg-[#052a59] disabled:cursor-not-allowed disabled:bg-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-2"><Send size={18}/></button></div>
-        <p className="mt-2 text-center text-[11px] leading-4 text-slate-500">{labels.empty}</p>
+        <p className="mt-2 text-center text-xs leading-4 text-slate-500">{labels.empty}</p>
       </form>
     </motion.section>}
   </AnimatePresence>

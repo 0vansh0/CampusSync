@@ -17,12 +17,17 @@ const createInput = z.object({ category: z.enum(categories), subject: z.string()
 const messageInput = z.object({ body: z.string().trim().min(1).max(4000), internal: z.boolean().default(false) }).strict()
 const statusInput = z.object({ status: z.enum(['ASSIGNED','IN_PROGRESS','WAITING_FOR_STUDENT','ESCALATED','RESOLVED','CLOSED','REOPENED']), assignedStaffId: ticketId.nullable().optional(), departmentId: ticketId.nullable().optional(), priority: z.number().int().min(1).max(4).optional(), confidential: z.boolean().optional(), note: z.string().trim().min(4).max(500) }).strict()
 const departmentInput = z.object({ instituteId: ticketId, code: z.string().trim().min(2).max(40).regex(/^[A-Z0-9_-]+$/), name: z.string().trim().min(2).max(100), categories: z.array(z.enum(departmentCategories)).max(20), active: z.boolean().default(true) }).strict()
-const actor = (res: { locals: { user?: { id: string; role: 'STUDENT'|'STAFF'|'ADMIN' } } }) => {
+const actor = (res: { locals: { user?: { id: string; role: 'STUDENT'|'STAFF'|'ADMIN'; instituteId?: string | null } } }) => {
   const user = res.locals.user
   if (!user) throw new ApiError(401, 'UNAUTHENTICATED', 'Please sign in to continue.')
   return user
 }
 const problem = (status: number, code: string, message: string) => new ApiError(status, code, message)
+const adminInstitute = (res: Parameters<typeof actor>[0]) => {
+  const instituteId = actor(res).instituteId
+  if (actor(res).role !== 'ADMIN' || !instituteId) throw problem(403, 'ADMIN_INSTITUTE_SCOPE_REQUIRED', 'This administrator account has no institute assignment.')
+  return instituteId
+}
 const supportBooking = { select: {
   id: true, reference: true, status: true,
   bed: { select: { label: true, room: { select: { number: true, floor: { select: { label: true, block: { select: { name: true } }, hostel: { select: { id: true, name: true } } } } } } } },
@@ -55,36 +60,43 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
   const limiter = rateLimit({ windowMs: 60_000, limit: 15, standardHeaders: true, legacyHeaders: false, handler: (_req,_res,next) => next(new ApiError(429,'RATE_LIMITED','Too many support requests. Please try again shortly.')) })
 
   router.get('/admin/command-centre', auth.authorize('ADMIN'), async (req,res) => {
+    const instituteId = adminInstitute(res)
     const query = z.object({ phaseId: ticketId.optional(), hostelId: ticketId.optional() }).strict().parse(req.query)
-    const phase = query.phaseId ? await db.immersionPhase.findUnique({ where: { id: query.phaseId }, select: { id: true, eventId: true } }) : null
+    const hostelIds = query.hostelId
+      ? (await db.hostel.findMany({ where: { id: query.hostelId, instituteId }, select: { id: true } })).map(item => item.id)
+      : (await db.hostel.findMany({ where: { instituteId }, select: { id: true } })).map(item => item.id)
+    if (query.hostelId && !hostelIds.length) throw problem(404,'HOSTEL_NOT_FOUND','The selected hostel is unavailable to this account.')
+    const phase = query.phaseId ? await db.immersionPhase.findFirst({ where: { id: query.phaseId, event: { programme: { instituteId } } }, select: { id: true, eventId: true } }) : null
     if (query.phaseId && !phase) throw problem(404,'PHASE_NOT_FOUND','Immersion phase was not found.')
+    const phaseIds = phase ? [phase.id] : (await db.immersionPhase.findMany({ where: { event: { programme: { instituteId } } }, select: { id: true } })).map(item => item.id)
+    const phaseFilter = { in: phaseIds }
     const now = new Date()
-    const allocationWhere: Prisma.PhaseBedAllocationWhereInput = { active: true, phaseId: phase?.id, ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : {}) }
-    const bookingWhere: Prisma.StudentBookingWhereInput = { status: { in: ['HOLD','CONFIRMED'] }, cancelledAt: null, ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : {}) }
-    const admissionWhere: Prisma.PhysicalAdmissionWhereInput = { state: 'CHECKED_IN', ...(phase ? { booking: { phaseId: phase.id } } : {}), ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : {}) }
+    const allocationWhere: Prisma.PhaseBedAllocationWhereInput = { active: true, phaseId: phaseFilter, ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : { bed: { room: { floor: { hostelId: { in: hostelIds } } } } }) }
+    const bookingWhere: Prisma.StudentBookingWhereInput = { status: { in: ['HOLD','CONFIRMED'] }, cancelledAt: null, phaseId: phaseFilter, ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : {}) }
+    const admissionWhere: Prisma.PhysicalAdmissionWhereInput = { state: 'CHECKED_IN', booking: { phaseId: phaseFilter }, ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : {}) }
     const [eligibleRows, attendance, accommodationRequests, releasedBedRows, confirmed, holds, waitlisted, reserves, expectedArrivals, occupied, checkedIn, checkedOut, outstandingKeys, housekeepingTotal, housekeepingDone, readiness, maintenance, assistance, tickets, assignedStaff] = await Promise.all([
-      db.phaseEligibility.findMany({ where: { state: { in: ['ELIGIBLE','MANUALLY_APPROVED'] }, ...(phase ? { phaseId: phase.id } : {}) }, distinct: ['studentId'], select: { studentId: true } }),
-      db.phaseRegistration.count({ where: { attendance: 'ATTENDING', ...(phase ? { phaseId: phase.id } : {}) } }),
-      db.phaseRegistration.count({ where: { accommodation: true, ...(phase ? { phaseId: phase.id } : {}) } }),
+      db.phaseEligibility.findMany({ where: { state: { in: ['ELIGIBLE','MANUALLY_APPROVED'] }, phaseId: phaseFilter }, distinct: ['studentId'], select: { studentId: true } }),
+      db.phaseRegistration.count({ where: { attendance: 'ATTENDING', phaseId: phaseFilter } }),
+      db.phaseRegistration.count({ where: { accommodation: true, phaseId: phaseFilter } }),
       db.phaseBedAllocation.findMany({ where: allocationWhere, distinct: ['bedId'], select: { bedId: true } }),
       db.studentBooking.count({ where: { ...bookingWhere, status: 'CONFIRMED' } }),
       db.studentBooking.count({ where: { ...bookingWhere, status: 'HOLD', holdExpiresAt: { gt: now } } }),
-      db.bookingWaitlistEntry.count({ where: { removedAt: null, ...(phase ? { phaseId: phase.id } : {}) } }),
+      db.bookingWaitlistEntry.count({ where: { removedAt: null, phaseId: phaseFilter } }),
       db.phaseBedAllocation.count({ where: { ...allocationWhere, pool: { not: 'GENERAL' } } }),
-      db.arrivalSlotReservation.count({ where: { cancelledAt: null, slot: { startsAt: { gte: now }, ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}) } } }),
+      db.arrivalSlotReservation.count({ where: { cancelledAt: null, slot: { startsAt: { gte: now }, phaseId: phaseFilter, hostelId: query.hostelId ?? { in: hostelIds } } } }),
       db.physicalAdmission.count({ where: admissionWhere }),
-      db.physicalAdmission.count({ where: { state: 'CHECKED_IN', checkedInAt: { not: null }, ...(phase ? { booking: { phaseId: phase.id } } : {}), ...(query.hostelId ? { bed: { room: { floor: { hostelId: query.hostelId } } } } : {}) } }),
-      db.checkoutRecord.count({ where: { ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}) } }),
-      db.keyCustody.count({ where: { returnedAt: null, ...(phase ? { booking: { phaseId: phase.id } } : {}), ...(query.hostelId ? { keyAsset: { hostelId: query.hostelId } } : {}) } }),
-      db.housekeepingTask.count({ where: { status: { not: 'COMPLETED' }, ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}) } }),
-      db.housekeepingTask.count({ where: { status: 'COMPLETED', ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}) } }),
-      db.roomReadiness.count({ where: { status: 'READY', ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { OR: [{ room: { floor: { hostelId: query.hostelId } } }, { bed: { room: { floor: { hostelId: query.hostelId } } } }] } : {}) } }),
-      db.maintenance.count({ where: { cancelledAt: null, startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }], ...(query.hostelId ? { hostelId: query.hostelId } : {}) } }),
-      db.assistanceCase.count({ where: { status: { in: ['OPEN','IN_PROGRESS','ESCALATED'] }, ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}) } }),
-      db.supportTicket.count({ where: { status: { notIn: ['RESOLVED','CLOSED'] }, ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}) } }),
-      db.staffProfile.count({ where: { user: { role: 'STAFF' }, ...(query.hostelId ? { hostelId: query.hostelId } : {}) } }),
+      db.physicalAdmission.count({ where: { state: 'CHECKED_IN', checkedInAt: { not: null }, booking: { phaseId: phaseFilter } } }),
+      db.checkoutRecord.count({ where: { phaseId: phaseFilter, hostelId: query.hostelId ?? { in: hostelIds } } }),
+      db.keyCustody.count({ where: { returnedAt: null, booking: { phaseId: phaseFilter }, keyAsset: { hostelId: query.hostelId ?? { in: hostelIds } } } }),
+      db.housekeepingTask.count({ where: { status: { not: 'COMPLETED' }, phaseId: phaseFilter, hostelId: query.hostelId ?? { in: hostelIds } } }),
+      db.housekeepingTask.count({ where: { status: 'COMPLETED', phaseId: phaseFilter, hostelId: query.hostelId ?? { in: hostelIds } } }),
+      db.roomReadiness.count({ where: { status: 'READY', phaseId: phaseFilter, OR: [{ room: { floor: { hostelId: query.hostelId ?? { in: hostelIds } } } }, { bed: { room: { floor: { hostelId: query.hostelId ?? { in: hostelIds } } } } }] } }),
+      db.maintenance.count({ where: { hostelId: query.hostelId ?? { in: hostelIds }, cancelledAt: null, startsAt: { lte: now }, OR: [{ endsAt: null }, { endsAt: { gt: now } }] } }),
+      db.assistanceCase.count({ where: { status: { in: ['OPEN','IN_PROGRESS','ESCALATED'] }, phaseId: phaseFilter, hostelId: query.hostelId ?? { in: hostelIds } } }),
+      db.supportTicket.count({ where: { status: { notIn: ['RESOLVED','CLOSED'] }, phaseId: phaseFilter, hostelId: query.hostelId ?? { in: hostelIds } } }),
+      db.staffProfile.count({ where: { hostelId: query.hostelId ?? { in: hostelIds }, user: { role: 'STAFF' } } }),
     ])
-    const openMaintenanceTasks = await db.maintenanceTask.count({ where: { status: { notIn: ['RESOLVED','CANCELLED'] }, ticket: { ...(phase ? { phaseId: phase.id } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}) } } })
+    const openMaintenanceTasks = await db.maintenanceTask.count({ where: { status: { notIn: ['RESOLVED','CANCELLED'] }, ticket: { phaseId: phaseFilter, hostelId: query.hostelId ?? { in: hostelIds } } } })
     res.json({ scope: { phaseId: phase?.id ?? null, eventId: phase?.eventId ?? null, hostelId: query.hostelId ?? null },
       metrics: { eligibleStudents: eligibleRows.length, confirmedAttendance: attendance, accommodationRequests, releasedPhysicalBeds: releasedBedRows.length,
         confirmedReservations: confirmed, activeHolds: holds, waitlistedStudents: waitlisted, protectedReserveBeds: reserves,
@@ -95,8 +107,9 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
   })
 
   router.get('/admin/phases/:id/closure-check', auth.authorize('ADMIN'), async (req,res) => {
+    const instituteId = adminInstitute(res)
     const id = ticketId.parse(req.params.id)
-    const phase = await db.immersionPhase.findUnique({ where: { id }, select: { id: true, name: true, status: true, archivedAt: true } })
+    const phase = await db.immersionPhase.findFirst({ where: { id, event: { programme: { instituteId } } }, select: { id: true, name: true, status: true, archivedAt: true } })
     if (!phase) throw problem(404,'PHASE_NOT_FOUND','Immersion phase was not found.')
     const [occupancy, checkoutRequests, outstandingKeys, activeHolds, waitlistOffers, exceptions, tickets, housekeeping, maintenance] = await Promise.all([
       db.physicalAdmission.count({ where: { state: 'CHECKED_IN', booking: { phaseId: id } } }),
@@ -107,7 +120,7 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
       db.phaseEligibility.count({ where: { phaseId: id, state: 'PENDING_VERIFICATION', manual: true } }),
       db.supportTicket.count({ where: { phaseId: id, status: { notIn: ['RESOLVED','CLOSED'] } } }),
       db.housekeepingTask.count({ where: { phaseId: id, status: { not: 'COMPLETED' } } }),
-      db.maintenance.count({ where: { cancelledAt: null, startsAt: { lte: new Date() }, OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }] } }),
+      db.maintenance.count({ where: { hostel: { instituteId }, cancelledAt: null, startsAt: { lte: new Date() }, OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }] } }),
     ])
     const blockers = [occupancy && { key:'PHYSICAL_OCCUPANCY', count:occupancy }, outstandingKeys && { key:'OUTSTANDING_KEYS', count:outstandingKeys }, activeHolds && { key:'ACTIVE_HOLDS', count:activeHolds }].filter(Boolean)
     const warnings = [checkoutRequests && { key:'OPEN_CHECKOUT_REQUESTS', count:checkoutRequests }, waitlistOffers && { key:'WAITLIST_OFFERS', count:waitlistOffers }, exceptions && { key:'ELIGIBILITY_EXCEPTIONS', count:exceptions }, tickets && { key:'OPEN_SUPPORT_TICKETS', count:tickets }, housekeeping && { key:'HOUSEKEEPING_TASKS', count:housekeeping }, maintenance && { key:'ACTIVE_MAINTENANCE', count:maintenance }].filter(Boolean)
@@ -115,18 +128,22 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
   })
 
   router.get('/admin/departments', auth.authorize('ADMIN'), async (req,res) => {
+    const instituteId = adminInstitute(res)
     const query = z.object({ instituteId: ticketId.optional(), includeInactive: z.enum(['true','false']).default('false') }).strict().parse(req.query)
-    const items = await db.maintenanceDepartment.findMany({ where: { instituteId: query.instituteId, ...(query.includeInactive === 'true' ? {} : { active: true }) }, orderBy: [{ name: 'asc' },{ id: 'asc' }], include: { staff: { select: { id: true, hostelId: true, user: { select: { name: true } } }, orderBy: { user: { name: 'asc' } } }, _count: { select: { staff: true, tasks: { where: { status: { notIn: ['RESOLVED','CANCELLED'] } } } } } } })
+    const items = await db.maintenanceDepartment.findMany({ where: { instituteId, ...(query.includeInactive === 'true' ? {} : { active: true }) }, orderBy: [{ name: 'asc' },{ id: 'asc' }], include: { staff: { where: { hostel: { instituteId } }, select: { id: true, hostelId: true, user: { select: { name: true } } }, orderBy: { user: { name: 'asc' } } }, _count: { select: { staff: { where: { hostel: { instituteId } } }, tasks: { where: { status: { notIn: ['RESOLVED','CANCELLED'] } } } } } } })
     res.json({ items })
   })
   router.get('/admin/department-staff', auth.authorize('ADMIN'), async (req,res) => {
-    const query = z.object({ instituteId: ticketId }).strict().parse(req.query)
-    const rows = await db.staffProfile.findMany({ where: { hostel: { instituteId: query.instituteId }, user: { role: 'STAFF' } }, select: { id: true, hostelId: true, departmentId: true, hostel: { select: { instituteId: true } }, user: { select: { name: true } } }, orderBy: { user: { name: 'asc' } }, take: 500 })
+    const instituteId = adminInstitute(res)
+    z.object({ instituteId: ticketId.optional() }).strict().parse(req.query)
+    const rows = await db.staffProfile.findMany({ where: { hostel: { instituteId }, user: { role: 'STAFF' } }, select: { id: true, hostelId: true, departmentId: true, hostel: { select: { instituteId: true } }, user: { select: { name: true } } }, orderBy: { user: { name: 'asc' } }, take: 500 })
     const items = rows.flatMap(({ hostel, ...staff }) => hostel ? [{ ...staff, instituteId: hostel.instituteId }] : [])
     res.json({ items })
   })
   router.post('/admin/departments', auth.authorize('ADMIN'), async (req,res) => {
+    const instituteId = adminInstitute(res)
     const input = departmentInput.parse(req.body)
+    if (input.instituteId !== instituteId) throw problem(403,'INSTITUTE_SCOPE_VIOLATION','A department can only be created for your assigned institute.')
     const item = await db.$transaction(async tx => {
       const institute = await tx.institute.findFirst({ where: { id: input.instituteId, archivedAt: null }, select: { id: true } })
       if (!institute) throw problem(404,'INSTITUTE_NOT_FOUND','An active institute was not found.')
@@ -137,10 +154,11 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
     res.status(201).json(item)
   })
   router.patch('/admin/departments/:id', auth.authorize('ADMIN'), async (req,res) => {
+    const instituteId = adminInstitute(res)
     const id = ticketId.parse(req.params.id)
     const input = z.object({ name: z.string().trim().min(2).max(100).optional(), categories: z.array(z.enum(departmentCategories)).max(20).optional(), active: z.boolean().optional() }).strict().refine(value => Object.keys(value).length > 0).parse(req.body)
     const item = await db.$transaction(async tx => {
-      const before = await tx.maintenanceDepartment.findUnique({ where: { id } })
+      const before = await tx.maintenanceDepartment.findFirst({ where: { id, instituteId } })
       if (!before) throw problem(404,'DEPARTMENT_NOT_FOUND','Maintenance department was not found.')
       const saved = await tx.maintenanceDepartment.update({ where: { id }, data: input })
       await tx.auditLog.create({ data: { actorId: actor(res).id, action: 'MAINTENANCE_DEPARTMENT_UPDATED', targetType: 'MAINTENANCE_DEPARTMENT', targetId: id, detail: { before: { name: before.name, active: before.active, categories: before.categories }, after: input } } })
@@ -149,13 +167,14 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
     res.json(item)
   })
   router.patch('/admin/departments/:id/staff/:staffId', auth.authorize('ADMIN'), async (req,res) => {
+    const instituteId = adminInstitute(res)
     const departmentId = ticketId.parse(req.params.id)
     const staffId = ticketId.parse(req.params.staffId)
     const input = z.object({ assigned: z.boolean() }).strict().parse(req.body)
     const saved = await db.$transaction(async tx => {
       const [department, staff] = await Promise.all([
-        tx.maintenanceDepartment.findUnique({ where: { id: departmentId }, select: { id: true, instituteId: true } }),
-        tx.staffProfile.findUnique({ where: { id: staffId }, select: { id: true, hostel: { select: { instituteId: true } } } }),
+        tx.maintenanceDepartment.findFirst({ where: { id: departmentId, instituteId }, select: { id: true, instituteId: true } }),
+        tx.staffProfile.findFirst({ where: { id: staffId, hostel: { instituteId } }, select: { id: true, hostel: { select: { instituteId: true } } } }),
       ])
       if (!department || !staff || staff.hostel?.instituteId !== department.instituteId) throw problem(404,'STAFF_OR_DEPARTMENT_NOT_FOUND','The staff member and department must belong to the same institute.')
       const updated = await tx.staffProfile.update({ where: { id: staffId }, data: { departmentId: input.assigned ? department.id : null }, select: { id: true, departmentId: true } })
@@ -165,8 +184,9 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
     res.json(saved)
   })
   router.get('/admin/maintenance/analytics', auth.authorize('ADMIN'), async (req,res) => {
-    const query = z.object({ instituteId: ticketId.optional() }).strict().parse(req.query)
-    const departments = await db.maintenanceDepartment.findMany({ where: { instituteId: query.instituteId, active: true }, select: { id: true, name: true, code: true }, orderBy: { name: 'asc' } })
+    const instituteId = adminInstitute(res)
+    z.object({ instituteId: ticketId.optional() }).strict().parse(req.query)
+    const departments = await db.maintenanceDepartment.findMany({ where: { instituteId, active: true }, select: { id: true, name: true, code: true }, orderBy: { name: 'asc' } })
     const items = await Promise.all(departments.map(async department => {
       const [open, assigned, inProgress, escalated, resolved, overdue, tasks] = await Promise.all([
         db.maintenanceTask.count({ where: { departmentId: department.id, status: 'OPEN' } }),
@@ -181,13 +201,13 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
       return { ...department, open, assigned, inProgress, escalated, resolved, overdue, resolutionSampleSize: resolutionHours.length, meanResolutionHours: resolutionHours.length ? resolutionHours.reduce((sum,value) => sum + value,0) / resolutionHours.length : null }
     }))
     const [unassigned, totalOpen] = await Promise.all([
-      db.maintenanceTask.count({ where: { departmentId: null, status: { notIn: ['RESOLVED','CANCELLED'] }, ticket: { hostel: { instituteId: query.instituteId } } } }),
-      db.maintenanceTask.count({ where: { status: { notIn: ['RESOLVED','CANCELLED'] }, ticket: { hostel: { instituteId: query.instituteId } } } }),
+      db.maintenanceTask.count({ where: { departmentId: null, status: { notIn: ['RESOLVED','CANCELLED'] }, ticket: { hostel: { instituteId } } } }),
+      db.maintenanceTask.count({ where: { status: { notIn: ['RESOLVED','CANCELLED'] }, ticket: { hostel: { instituteId } } } }),
     ])
     res.json({ items, unassigned, totalOpen, calculation: 'Open excludes resolved and cancelled. Overdue means dueAt is before current server time and task is not terminal. Mean resolution hours uses resolved tasks created within the query sample (maximum 5,000 per department); null means no resolved sample.' })
   })
 
-  router.get('/admin/maintenance/tasks', auth.authorize('ADMIN'), async (req,res) => listMaintenanceTasks(req,res,db,'ADMIN'))
+  router.get('/admin/maintenance/tasks', auth.authorize('ADMIN'), async (req,res) => listMaintenanceTasks(req,res,db,'ADMIN',adminInstitute(res)))
   router.get('/staff/maintenance/tasks', auth.authorize('STAFF'), async (req,res) => listMaintenanceTasks(req,res,db,'STAFF'))
   router.patch('/staff/maintenance/tasks/:id', auth.authorize('STAFF'), async (req,res) => {
     const user = actor(res)
@@ -353,7 +373,7 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
     res.json(updated)
   })
 
-  router.get('/admin/tickets', async (req,res) => listTickets(req,res,db,'ADMIN'))
+  router.get('/admin/tickets', async (req,res) => listTickets(req,res,db,'ADMIN',adminInstitute(res)))
   router.get('/staff/tickets', async (req,res) => listTickets(req,res,db,'STAFF'))
   router.get(['/admin/tickets/:id','/staff/tickets/:id'], async (req,res) => {
     const user = actor(res)
@@ -424,16 +444,19 @@ export function createSupport(db: PrismaClient, auth: ReturnType<typeof createAu
   return router
 }
 
-async function listTickets(req: Request, res: Response, db: PrismaClient, role: 'ADMIN'|'STAFF') {
+async function listTickets(req: Request, res: Response, db: PrismaClient, role: 'ADMIN'|'STAFF', instituteId?: string) {
   const user = actor(res)
   const query = pageSchema.extend({ status: z.enum(['OPEN','ASSIGNED','IN_PROGRESS','WAITING_FOR_STUDENT','ESCALATED','RESOLVED','CLOSED','REOPENED']).optional(), hostelId: ticketId.optional(), phaseId: ticketId.optional(), q: z.string().trim().max(80).optional() }).strict().parse(req.query)
   const staff = role === 'STAFF' ? await db.staffProfile.findUnique({ where: { userId: user.id }, select: { id: true, hostelId: true } }) : null
   if (role === 'STAFF' && (!staff || !staff.hostelId)) throw problem(403,'FORBIDDEN','Staff must have an assigned hostel to access support requests.')
   if (staff && query.hostelId && query.hostelId !== staff.hostelId) throw problem(403,'FORBIDDEN','This hostel is outside your assignment.')
+  const filters: Prisma.SupportTicketWhereInput[] = []
+  if (role === 'ADMIN' && instituteId) filters.push({ OR: [{ hostel: { instituteId } }, { phase: { event: { programme: { instituteId } } } }, { student: { batch: { programme: { instituteId } } } }] })
+  if (query.q) filters.push({ OR: [{ reference: { contains: query.q, mode: 'insensitive' } }, { subject: { contains: query.q, mode: 'insensitive' } }] })
   const where: Prisma.SupportTicketWhereInput = {
     status: query.status, phaseId: query.phaseId, hostelId: staff ? staff.hostelId : query.hostelId,
     ...(staff ? { assignedStaffId: staff.id, confidential: false } : {}),
-    ...(query.q ? { OR: [{ reference: { contains: query.q, mode: 'insensitive' } }, { subject: { contains: query.q, mode: 'insensitive' } }] } : {}),
+    ...(filters.length ? { AND: filters } : {}),
   }
   const [items,total] = await db.$transaction([
     db.supportTicket.findMany({ where, skip: (query.page-1)*query.limit, take: query.limit, orderBy: [{ priority:'desc' },{ createdAt:'asc' },{ id:'asc' }], include: { ...ticketInclude, _count: { select: { messages: { where: { internal: false } } } } } }),
@@ -442,7 +465,7 @@ async function listTickets(req: Request, res: Response, db: PrismaClient, role: 
   res.json({ items, total, page: query.page, limit: query.limit })
 }
 
-async function listMaintenanceTasks(req: Request, res: Response, db: PrismaClient, role: 'ADMIN'|'STAFF') {
+async function listMaintenanceTasks(req: Request, res: Response, db: PrismaClient, role: 'ADMIN'|'STAFF', instituteId?: string) {
   const user = actor(res)
   const query = pageSchema.extend({ status: z.enum(['OPEN','ASSIGNED','IN_PROGRESS','WAITING_FOR_STUDENT','ESCALATED','RESOLVED','CANCELLED']).optional(), departmentId: ticketId.optional(), hostelId: ticketId.optional(), phaseId: ticketId.optional(), q: z.string().trim().max(80).optional() }).strict().parse(req.query)
   const staff = role === 'STAFF' ? await db.staffProfile.findUnique({ where: { userId: user.id }, select: { id: true, hostelId: true, departmentId: true } }) : null
@@ -452,7 +475,7 @@ async function listMaintenanceTasks(req: Request, res: Response, db: PrismaClien
   const where: Prisma.MaintenanceTaskWhereInput = {
     status: query.status, departmentId: staff ? staff.departmentId : query.departmentId,
     ...(staff ? { assignedStaffId: staff.id, ticket: { hostelId: staff.hostelId } } : {
-      ticket: { ...(query.hostelId ? { hostelId: query.hostelId } : {}), ...(query.phaseId ? { phaseId: query.phaseId } : {}), ...(query.q ? { OR: [{ subject: { contains: query.q, mode: 'insensitive' } }, { reference: { contains: query.q, mode: 'insensitive' } }] } : {}) },
+      ticket: { ...(instituteId ? { OR: [{ hostel: { instituteId } }, { phase: { event: { programme: { instituteId } } } }, { student: { batch: { programme: { instituteId } } } }] } : {}), ...(query.hostelId ? { hostelId: query.hostelId } : {}), ...(query.phaseId ? { phaseId: query.phaseId } : {}), ...(query.q ? { AND: [{ OR: [{ subject: { contains: query.q, mode: 'insensitive' } }, { reference: { contains: query.q, mode: 'insensitive' } }] }] } : {}) },
     }),
   }
   const [items,total] = await db.$transaction([
@@ -495,7 +518,7 @@ async function findEligibleIssuePhase(db: PrismaClient, studentId: string) {
   return rows[0] ? { eventId: rows[0].phase.eventId, phaseId: rows[0].phaseId } : null
 }
 
-async function scopedTicket(db: PrismaClient, user: { id: string; role: 'STUDENT'|'STAFF'|'ADMIN' }, id: string) {
+async function scopedTicket(db: PrismaClient, user: { id: string; role: 'STUDENT'|'STAFF'|'ADMIN'; instituteId?: string | null }, id: string) {
   const where: Prisma.SupportTicketWhereInput = { id }
   if (user.role === 'STUDENT') {
     const student = await db.studentProfile.findUnique({ where: { userId: user.id }, select: { id: true } })
@@ -507,6 +530,13 @@ async function scopedTicket(db: PrismaClient, user: { id: string; role: 'STUDENT
     where.assignedStaffId = staff.id
     where.hostelId = staff.hostelId
     where.confidential = false
+  } else if (user.role === 'ADMIN') {
+    if (!user.instituteId) return null
+    where.OR = [
+      { hostel: { instituteId: user.instituteId } },
+      { phase: { event: { programme: { instituteId: user.instituteId } } } },
+      { student: { batch: { programme: { instituteId: user.instituteId } } } },
+    ]
   }
   return db.supportTicket.findFirst({ where, include: ticketInclude })
 }

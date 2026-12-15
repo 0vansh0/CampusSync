@@ -79,7 +79,7 @@ describe('observability privacy and bounded metrics', () => {
     const app = createApp(db, config)
     await request(app).get('/api/ops/observability').expect(401)
     await request(app).get('/api/health/live').expect(200, { status: 'ok' })
-    await request(app).get('/api/health/ready').expect(503, { status: 'not_ready' })
+    await request(app).get('/api/health/ready').expect(503, { status: 'not_ready', database: 'unavailable', worker: 'not_required' })
     expect(db.$queryRaw).toHaveBeenCalledTimes(1)
   })
 })

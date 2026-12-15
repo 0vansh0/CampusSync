@@ -6,14 +6,9 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, Calendar, CalendarCheck, ChevronLeft, ChevronRight, IdCard, Printer, Search, ShieldCheck, Upload, Users, X } from 'lucide-react'
 import { ErrorState } from '@/components/ui/surfaces'
-import { CampusSyncMark } from '@/components/branding/CampusSyncLogo'
 import { authorized, getData, useSession } from '@/services/api'
+import { categoryLabel, LanyardStudentId, phaseFor, phaseText, portrait, StudentIdPrintTarget, StudentPhoto, type DirectoryStudent } from './student-id-card'
 
-type DirectoryStudent = {
-  id: string; registrationNo: string; accommodationCategory: string; verification: string; academicStatus: string; specializationCode: string | null
-  semester: { name: string; ordinal: number } | null; batch: { name: string; programme: { name: string; code: string } }
-  user: { name: string; email: string }; phases: number[]
-}
 type StudentOverview = {
   metrics: { total: number; phaseOne: number; phaseTwo: number; verified: number; men: number; women: number }
   distribution: Array<{ programme: string; code: string; total: number; phaseOne: number; phaseTwo: number; cohorts: Array<{ semester: number | null; specialization: string | null; total: number; phaseOne: number; phaseTwo: number }> }>
@@ -22,44 +17,6 @@ type StudentOverview = {
 
 const number = new Intl.NumberFormat('en-IN')
 const headingDetail = 'Academic directory, phase eligibility, and printable student IDs'
-const categoryLabel = (value: string) => /WOMEN|GIRL/i.test(value) ? 'Women' : /MEN|BOY/i.test(value) ? 'Men' : 'Unspecified'
-const phaseFor = (student: DirectoryStudent) => student.phases.includes(2) ? 2 : student.phases.includes(1) ? 1 : null
-const phaseText = (phase: number | null) => phase === 1 ? 'Phase 1 · 10–19 Dec' : phase === 2 ? 'Phase 2 · 20–29 Dec' : 'No phase match'
-const initials = (name: string) => name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()
-
-function portrait(name: string) {
-  const hue = [...name].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 360
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect width="96" height="96" fill="hsl(${hue} 48% 90%)"/><path d="M15 96c3-22 15-33 33-33s30 11 33 33" fill="hsl(${hue} 38% 55%)"/><path d="M27 42c-1-20 8-30 22-30 15 0 23 11 21 31l-4 16H31z" fill="#334155"/><circle cx="48" cy="43" r="18" fill="#d9a887"/><path d="M29 38c2-18 10-26 21-26 14 0 21 10 21 27-7-2-13-8-17-14-7 9-15 13-25 13" fill="#263244"/><path d="M39 46h2m14 0h2" stroke="#334155" stroke-width="2" stroke-linecap="round"/><path d="M43 55c3 2 7 2 10 0" fill="none" stroke="#9a594c" stroke-width="2" stroke-linecap="round"/></svg>`
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`
-}
-
-function StudentPhoto({ student, size = 44 }: { student: DirectoryStudent; size?: number }) {
-  const [failed, setFailed] = useState(false)
-  return <span className="relative grid shrink-0 place-items-center overflow-hidden rounded-full border border-slate-200 bg-indigo-50 text-xs font-semibold text-indigo-700" style={{ width: size, height: size }}>
-    {failed ? initials(student.user.name) : <img src={portrait(student.user.name)} width={size} height={size} alt={`Synthetic portrait illustration for ${student.user.name}`} className="h-full w-full object-cover" onError={() => setFailed(true)} />}
-  </span>
-}
-
-function DemoQr({ seed, compact = false }: { seed: string; compact?: boolean }) {
-  const hash = [...seed].reduce((value, char) => (value * 31 + char.charCodeAt(0)) >>> 0, 7)
-  return <div className={`grid shrink-0 grid-cols-7 gap-[1px] rounded bg-white p-1 ${compact ? 'size-12' : 'size-24'}`} role="img" aria-label="Decorative QR preview, not scannable">{Array.from({ length: 49 }, (_, index) => {
-    const x = index % 7; const y = Math.floor(index / 7)
-    const finder = (x < 3 && y < 3) || (x > 3 && y < 3) || (x < 3 && y > 3)
-    const dark = finder ? x === 1 || x === 5 || y === 1 || y === 5 : ((hash >>> (index % 24)) + index * 13) % 3 !== 0
-    return <i key={index} className={dark ? 'rounded-[1px] bg-slate-900' : 'bg-white'} />
-  })}</div>
-}
-
-function IdCardFace({ student }: { student: DirectoryStudent }) {
-  const studentPhase = phaseFor(student)
-  return <div className="student-id-card-print mx-auto max-w-md overflow-hidden rounded-2xl border border-slate-300 bg-white text-slate-900">
-    <div className="border-b-4 border-indigo-600 bg-slate-50 p-5"><div className="flex items-start justify-between gap-3"><div><p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[.14em] text-indigo-700"><CampusSyncMark size={20} alt="" />CampusSync</p><h3 className="mt-1 text-sm font-semibold">IIT Patna · Hybrid Programmes</h3><p className="mt-1 text-xs text-slate-500">December 2026 Campus Immersion</p></div><span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-semibold text-amber-900">DEMO ID</span></div></div>
-    <div className="grid grid-cols-[1fr_auto] gap-4 p-5"><div><div className="flex items-center gap-3"><StudentPhoto student={student} size={76} /><div><h3 className="text-lg font-semibold">{student.user.name}</h3><p className="mt-1 text-sm text-slate-500">{student.registrationNo}</p><span className="mt-2 inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">{student.verification === 'VERIFIED' ? 'Academic profile verified' : student.verification}</span></div></div>
-      <dl className="mt-5 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-slate-500">Programme</dt><dd className="mt-1 font-medium">{student.batch.programme.code} · {student.specializationCode ?? '—'}</dd></div><div><dt className="text-xs text-slate-500">Semester</dt><dd className="mt-1 font-medium">{student.semester?.ordinal ?? '—'}</dd></div><div><dt className="text-xs text-slate-500">Hostel category</dt><dd className="mt-1 font-medium">{categoryLabel(student.accommodationCategory).toUpperCase()}</dd></div><div><dt className="text-xs text-slate-500">Assigned phase</dt><dd className="mt-1 font-medium">{phaseText(studentPhase)}</dd></div></dl></div>
-      <div className="self-center"><DemoQr seed={student.id} /><p className="mt-1 max-w-24 text-center text-[9px] leading-3 text-slate-400">Decorative demo QR</p></div></div>
-    <div className="border-t border-dashed border-slate-300 px-5 py-3 text-center text-[10px] font-medium text-slate-500">Synthetic preview · Not valid for access or verification</div>
-  </div>
-}
 
 export function StudentDirectory() {
   const [search, setSearch] = useState('')
@@ -87,8 +44,14 @@ export function StudentDirectory() {
   const enterMotion = reducedMotion ? {} : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { duration: .28 } }
   const printMode = (mode: 'roster' | 'id') => {
     document.body.dataset.studentPrint = mode
-    window.print()
-    window.setTimeout(() => { delete document.body.dataset.studentPrint }, 1000)
+    const clear = () => {
+      window.clearTimeout(fallback)
+      window.removeEventListener('afterprint', clear)
+      if (document.body.dataset.studentPrint === mode) delete document.body.dataset.studentPrint
+    }
+    const fallback = window.setTimeout(clear, 60_000)
+    window.addEventListener('afterprint', clear, { once: true })
+    window.requestAnimationFrame(() => window.print())
   }
   const setSearchFilter = (value: string) => { setSearch(value); setPage(1) }
   const printRoster = async () => {
@@ -138,15 +101,18 @@ export function StudentDirectory() {
         </section>
       </div>
       <aside className="flex flex-col gap-5 lg:col-span-4">
-        <motion.section {...enterMotion} className="rounded-3xl border border-white bg-white/95 p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6"><div className="flex items-start justify-between gap-2"><div><h2 className="text-lg font-semibold">Student ID preview</h2><p className="mt-1 text-sm text-slate-500">Select any student to inspect or print</p></div><span className="grid size-9 place-items-center rounded-full bg-indigo-50 text-indigo-700"><IdCard size={17} /></span></div>
-          {activeStudent ? <><div className="student-id-preview mt-5 rounded-2xl border border-slate-200 bg-white p-4"><div className="flex items-center justify-between border-b border-slate-100 pb-3"><div><p className="text-[10px] font-bold uppercase tracking-[.12em] text-indigo-700">CampusSync</p><p className="mt-0.5 text-[10px] text-slate-500">IIT Patna · Hybrid Programmes</p></div><span className="rounded-full bg-indigo-50 px-2 py-1 text-[9px] font-semibold text-indigo-700">DEC 2026</span></div><div className="mt-3 flex items-center gap-3"><StudentPhoto student={activeStudent} size={56} /><div className="min-w-0"><p className="truncate text-sm font-semibold">{activeStudent.user.name}</p><p className="mt-0.5 text-[11px] text-slate-500">{activeStudent.registrationNo}</p><p className="mt-1 text-[11px] font-medium text-slate-700">{activeStudent.batch.programme.code} · {activeStudent.specializationCode ?? '—'} · Sem {activeStudent.semester?.ordinal ?? '—'}</p></div></div><div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3"><span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700">{phaseText(phaseFor(activeStudent))}</span><DemoQr seed={activeStudent.id} compact /></div><p className="mt-2 text-[9px] text-slate-400">Synthetic preview · not valid for access or verification</p></div>
-            <div className="mt-4 grid grid-cols-2 gap-2"><button type="button" onClick={() => setIdOpen(true)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><IdCard size={15} />Open ID card</button><button type="button" onClick={() => { setIdOpen(true); window.setTimeout(() => printMode('id'), 120) }} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"><Printer size={15} />Print ID</button></div>
+        <motion.section {...enterMotion} className="student-id-dashboard-panel rounded-3xl border border-white bg-white/95 p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6"><div className="flex items-start justify-between gap-2"><div><h2 className="text-lg font-semibold">Student ID preview</h2><p className="mt-1 text-sm text-slate-500">Select any student to inspect or print</p></div><span className="grid size-9 place-items-center rounded-full bg-indigo-50 text-indigo-700"><IdCard size={17} /></span></div>
+          {activeStudent ? <><div className="student-id-preview mt-5"><LanyardStudentId student={activeStudent} /></div>
+            <div className="mt-4 grid grid-cols-2 gap-2 print:hidden"><button type="button" onClick={() => setIdOpen(true)} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><IdCard size={15} />Open ID card</button><button type="button" onClick={() => printMode('id')} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"><Printer size={15} />Print ID</button></div>
           </> : <p className="mt-5 rounded-2xl bg-slate-50 p-5 text-sm text-slate-500">Select a student from the directory to preview their ID.</p>}
         </motion.section>
         <motion.section {...enterMotion} className="rounded-3xl border border-white bg-white/95 p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] sm:p-6"><div><h2 className="text-lg font-semibold">Academic verification</h2><p className="mt-1 text-sm text-slate-500">Eligible records &amp; hostel category split</p></div><div className="relative mx-auto mt-5 h-36 w-64 max-w-full"><svg viewBox="0 0 240 145" className="h-full w-full" role="img" aria-label={`Academic verification ${data.metrics.total ? Math.round(data.metrics.verified / data.metrics.total * 100) : 0} percent`}>{Array.from({ length: 22 }, (_, index) => { const angle = Math.PI + Math.PI * index / 21; const cx = 120 + 88 * Math.cos(angle); const cy = 124 + 88 * Math.sin(angle); const rate = data.metrics.total ? data.metrics.verified / data.metrics.total : 0; const active = index < Math.round(rate * 22); return <line key={index} x1={cx - 5 * Math.sin(angle)} y1={cy + 5 * Math.cos(angle)} x2={cx + 5 * Math.sin(angle)} y2={cy - 5 * Math.cos(angle)} stroke={active ? '#6366F1' : '#E2E8F0'} strokeWidth="7" strokeLinecap="round" /> })}</svg><span className="absolute left-1/2 top-[39%] -translate-x-1/2 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">{data.metrics.total ? Math.round(data.metrics.verified / data.metrics.total * 100) : 0}%</span><div className="absolute inset-x-0 bottom-0 text-center"><p className="text-2xl font-semibold">{number.format(data.metrics.verified)} / {number.format(data.metrics.total)}</p><p className="mt-0.5 text-xs text-slate-500">verified academic profiles</p></div></div><div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4"><div><p className="text-xs text-slate-500">Men category</p><p className="mt-1 text-lg font-semibold">{number.format(data.metrics.men)}</p></div><div><p className="text-xs text-slate-500">Women category</p><p className="mt-1 text-lg font-semibold">{number.format(data.metrics.women)}</p></div></div></motion.section>
       </aside>
     </div>
     <section className="student-print-roster" aria-hidden="true">{printRows && <><h1>CampusSync · Student roster</h1><p>Filtered directory · Synthetic demonstration records · Printed {new Date().toLocaleDateString('en-IN')}</p><table><thead><tr><th>Photo</th><th>Roll number</th><th>Name</th><th>Programme</th><th>Semester</th><th>Category</th><th>Phase</th></tr></thead><tbody>{printRows.map(student => <tr key={student.id}><td><img src={portrait(student.user.name)} alt="" /></td><td>{student.registrationNo}</td><td>{student.user.name}</td><td>{student.batch.programme.code} · {student.specializationCode ?? '—'}</td><td>{student.semester?.ordinal ?? '—'}</td><td>{categoryLabel(student.accommodationCategory)}</td><td>{phaseText(phaseFor(student))}</td></tr>)}</tbody></table><p className="print-disclaimer">Unofficial synthetic demonstration records. Not an institutional roster.</p></>}</section>
-    {activeStudent && <Dialog.Root open={idOpen} onOpenChange={setIdOpen}><Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-slate-950/50" /><Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[92vh] w-[min(94vw,36rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl sm:p-6"><div className="flex items-start justify-between gap-4"><div><Dialog.Title className="text-lg font-semibold">Digital student ID</Dialog.Title><Dialog.Description className="mt-1 text-sm text-slate-500">Synthetic CampusSync preview, not an official institute credential.</Dialog.Description></div><Dialog.Close aria-label="Close ID card" className="grid size-9 shrink-0 place-items-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50"><X size={17} /></Dialog.Close></div><div className="mt-5"><IdCardFace student={activeStudent} /></div><div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" onClick={() => printMode('id')} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 px-4 text-sm font-medium hover:bg-slate-50"><Printer size={15} />Print ID card</button><button type="button" onClick={() => printMode('id')} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800"><ArrowUpRight size={15} />Download / Save PDF</button></div></Dialog.Content></Dialog.Portal></Dialog.Root>}
+    {activeStudent && <>
+      <StudentIdPrintTarget student={activeStudent} />
+      <Dialog.Root open={idOpen} onOpenChange={setIdOpen}><Dialog.Portal><Dialog.Overlay className="student-id-modal-backdrop fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-sm print:hidden" /><Dialog.Content className="student-id-modal fixed left-1/2 top-1/2 z-50 max-h-[94vh] w-[min(94vw,38rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-white/70 bg-white/95 p-5 shadow-2xl backdrop-blur-xl sm:p-6 print:hidden"><div className="flex items-start justify-between gap-4"><div><Dialog.Title className="text-lg font-semibold">Digital student ID</Dialog.Title><Dialog.Description className="mt-1 text-sm text-slate-500">Synthetic CampusSync preview, not an official institute credential. Press Escape or select outside the card to close.</Dialog.Description></div><Dialog.Close aria-label="Close ID card" className="grid size-9 shrink-0 place-items-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50"><X size={17} /></Dialog.Close></div><div className="mt-4"><LanyardStudentId student={activeStudent} /></div><div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" onClick={() => printMode('id')} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 px-4 text-sm font-medium hover:bg-slate-50"><Printer size={15} />Print ID card</button><button type="button" onClick={() => printMode('id')} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800"><ArrowUpRight size={15} />Download / Save PDF</button></div></Dialog.Content></Dialog.Portal></Dialog.Root>
+    </>}
   </div>
 }

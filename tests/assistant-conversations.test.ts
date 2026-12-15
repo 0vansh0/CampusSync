@@ -4,7 +4,7 @@ import { appendStudentMessage, createStudentConversation, deleteStudentConversat
 import { assistantInputSchema } from '../apps/api/src/modules/assistant/schemas.js'
 import { executeAssistantTool } from '../apps/api/src/modules/assistant/tools.js'
 
-const a: Identity = { id: 'student-a', name: 'A', email: 'a@example.test', role: 'STUDENT', isDemo: true }
+const a: Identity = { id: 'student-a', name: 'A', email: 'a@example.test', role: 'STUDENT', isDemo: true, instituteId: 'institute-a' }
 const b: Identity = { ...a, id: 'student-b', name: 'B', email: 'b@example.test' }
 const fakeDb = (overrides: Record<string, unknown> = {}) => ({
   studentProfile: { findUnique: vi.fn().mockResolvedValue({ batch: { programme: { instituteId: 'institute-a' } } }) },

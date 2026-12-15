@@ -41,7 +41,7 @@ async function seed() {
     if (role === 'STAFF') staff.push({ id, userId: id, title: 'Hostel Coordinator', hostelId: hostels[index % hostels.length].id })
     const email = role.toLowerCase() + number + '@campussync.example'
     const name = 'Demo ' + { STUDENT: 'Student', ADMIN: 'Administrator', STAFF: 'Staff' }[role] + ' ' + number
-    return { id, name, email, role, isDemo: true }
+    return { id, name, email, role, isDemo: true, ...(role === 'ADMIN' ? { instituteId } : {}) }
   })
   const fixtures = [...accounts('STUDENT', DEMO_STUDENTS), ...accounts('ADMIN', 2), ...accounts('STAFF', 5)]
   const existing = new Set((await db.user.findMany({ where: { isDemo: true }, select: { id: true } })).map(user => user.id))
@@ -96,6 +96,7 @@ async function seed() {
     await transaction.room.createMany({ data: rooms, skipDuplicates: true })
     await transaction.bed.createMany({ data: beds, skipDuplicates: true })
     await transaction.user.createMany({ data: users, skipDuplicates: true })
+    await transaction.user.updateMany({ where: { id: { in: ['demo-admin-01', 'demo-admin-02'] }, role: 'ADMIN', isDemo: true }, data: { instituteId } })
     await transaction.studentProfile.createMany({ data: students, skipDuplicates: true })
     await transaction.staffProfile.createMany({ data: staff, skipDuplicates: true })
     await transaction.maintenance.createMany({ skipDuplicates: true, data: [

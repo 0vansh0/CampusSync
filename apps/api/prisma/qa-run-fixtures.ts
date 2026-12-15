@@ -71,9 +71,9 @@ try {
   const assistantCrossInstitute = await seedAssistantCrossInstituteFixture()
   const femalePhase2 = await db.studentProfile.findUniqueOrThrow({ where: { id: 'demo-student-0006' }, select: { id: true, userId: true, batchId: true } })
   await db.studentProfile.update({ where: { id: femalePhase2.id }, data: {
-    semesterId: 'demo-semester-3', specializationCode: 'AICS', accommodationCategory: 'WOMEN', verification: 'VERIFIED', academicStatus: 'ACTIVE',
+    semesterId: 'demo-semester-5', specializationCode: 'AICS', accommodationCategory: 'WOMEN', verification: 'VERIFIED', academicStatus: 'ACTIVE',
   } })
-  await db.studentAcademicHistory.updateMany({ where: { studentId: femalePhase2.id, endedAt: null }, data: { semesterId: 'demo-semester-3', specializationCode: 'AICS' } })
+  await db.studentAcademicHistory.updateMany({ where: { studentId: femalePhase2.id, endedAt: null }, data: { semesterId: 'demo-semester-5', specializationCode: 'AICS' } })
   const phase2 = await db.immersionPhase.findUniqueOrThrow({ where: { id: phaseIds[1] } })
   const phase2Roster = await evaluatePhaseRoster(db, phase2.id)
   const phase2Row = phase2Roster.rows.find(row => row.studentId === femalePhase2.id)

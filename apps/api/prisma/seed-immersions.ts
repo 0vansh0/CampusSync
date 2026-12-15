@@ -242,19 +242,24 @@ async function fixture(name: string, semester: number, arrival: Date, scopes: Dr
       registrationDeadline: iso(arrival,-8), bookingOpen: iso(arrival,-6), bookingClose: iso(arrival,-2), checkInOpen: iso(arrival,-0.125), checkInClose: iso(arrival,0.5) },
     scopes, expectedAttendance: expected, reserves: reserve ? [{ category: 'MEN', pool: 'EMERGENCY_RESERVE', amount: { count: 1 } }, { category: 'WOMEN', pool: 'SPECIAL_ACCOMMODATION', amount: { count: 1 } }] : [],
   }
-  return inventoryWrite(db, async tx => {
-    const event = await saveDraft(tx,admin,draft)
+  const event = await inventoryWrite(db, async tx => {
+    const saved = await saveDraft(tx,admin,draft)
     if (semester < 3) {
       const historicalStudent = await tx.studentProfile.findFirst({ where: { id: 'demo-student-0001' } })
       if (historicalStudent) await tx.immersionEligibility.create({ data: {
-        eventId: event.id, studentId: historicalStudent.id, state: 'MANUALLY_APPROVED', manual: true, reason: 'Synthetic historical participation',
+        eventId: saved.id, studentId: historicalStudent.id, state: 'MANUALLY_APPROVED', manual: true, reason: 'Synthetic historical participation',
       } })
     }
-    const preview = await releasePreview(tx,event)
-    if (preview.errors.length) throw new Error(name + ' · ' + preview.errors.join(' '))
-    await publish(tx,event,admin,{ key: randomUUID(), token: preview.token, confirm: true })
-    return event.id
-  })
+    return saved
+  }, { maxWait: 20_000, timeout: 60_000 })
+
+  // Keep expensive inventory planning outside the write transaction. Publication rechecks
+  // the preview token before committing, so concurrent inventory changes still fail closed.
+  const preview = await releasePreview(db,event)
+  if (preview.errors.length) throw new Error(name + ' · ' + preview.errors.join(' '))
+  await inventoryWrite(db, tx => publish(tx,event,admin,{ key: randomUUID(), token: preview.token, confirm: true }),
+    { maxWait: 20_000, timeout: 60_000 })
+  return event.id
 }
 
 try {

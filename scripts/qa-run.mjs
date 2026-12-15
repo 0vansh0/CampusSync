@@ -271,7 +271,9 @@ const suites = {
 }
 
 function selectedSuites(name) {
-  if (name === 'integration' || name === 'all') return ['auth', 'inventory', 'immersion', 'realtime', ...(name === 'all' ? ['e2e'] : [])]
+  // Realtime rollback fixtures depend on the pristine seeded eligibility roster;
+  // run them before the immersion suite, which intentionally mutates demo profiles.
+  if (name === 'integration' || name === 'all') return ['auth', 'inventory', 'realtime', 'immersion', ...(name === 'all' ? ['e2e'] : [])]
   if (name === 'assistant-e2e') return ['assistant', 'assistant-e2e-browser']
   return [name]
 }

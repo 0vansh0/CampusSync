@@ -371,11 +371,12 @@ details[open]::details-content { block-size: auto; }
 @media print {
   @page { margin: 14mm; }
   @page booking-confirmation { size: A4 portrait; margin: 0; }
+  .student-id-print-target { display: none; }
   body[data-student-print="roster"] *, body[data-student-print="id"] * { visibility: hidden !important; }
   body[data-student-print="roster"] .student-print-roster,
   body[data-student-print="roster"] .student-print-roster *,
-  body[data-student-print="id"] .student-id-card-print,
-  body[data-student-print="id"] .student-id-card-print * { visibility: visible !important; }
+  body[data-student-print="id"] .student-id-print-target,
+  body[data-student-print="id"] .student-id-print-target * { visibility: visible !important; }
   body[data-student-print="roster"] .student-print-roster {
     display: block !important; position: absolute; inset: 0; width: 100%; color: #0f172a;
     font: 10pt Arial, sans-serif; print-color-adjust: exact; -webkit-print-color-adjust: exact;
@@ -390,11 +391,10 @@ details[open]::details-content { block-size: auto; }
   body[data-student-print="roster"] .student-print-roster th { background: #f1f5f9 !important; }
   body[data-student-print="roster"] .student-print-roster img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
   body[data-student-print="roster"] .student-print-roster .print-disclaimer { margin-top: 10px; }
-  body[data-student-print="id"] [role="dialog"] { position: static !important; inset: auto !important; width: auto !important; max-width: none !important; max-height: none !important; overflow: visible !important; padding: 0 !important; transform: none !important; background: transparent !important; box-shadow: none !important; }
-  body[data-student-print="id"] .student-id-card-print {
-    position: fixed; left: 50%; top: 50%; width: 3.55in; max-width: 90vw; transform: translate(-50%, -50%);
-    border: 1px solid #94a3b8; border-radius: 8px; box-shadow: none; print-color-adjust: exact; -webkit-print-color-adjust: exact;
-  }
+  body[data-student-print="id"] { margin: 0 !important; background: white !important; }
+  body[data-student-print="id"] .student-id-print-target { display: block !important; position: fixed !important; left: 50% !important; top: 50% !important; width: 3.55in !important; max-width: 90vw !important; transform: translate(-50%, -50%) !important; }
+  body[data-student-print="id"] .student-id-print-target .student-id-card-print { width: 100% !important; max-width: none !important; transform: none !important; box-shadow: none !important; print-color-adjust: exact !important; -webkit-print-color-adjust: exact !important; }
+  body[data-student-print="id"] .student-id-print-target * { transform: none !important; }
   body[data-student-print="confirmation"] { margin: 0 !important; background: #fff !important; }
   body[data-student-print="confirmation"] *,
   body[data-student-print="confirmation"] *::before,
@@ -443,5 +443,22 @@ details[open]::details-content { block-size: auto; }
   body[data-student-print="confirmation"] .booking-print-stub-copy p { margin: 1mm 0; font-size: 11pt; }
   body[data-student-print="confirmation"] .booking-print-stub-copy span { display: block; margin-top: 3mm; color: #59637F; font-size: 10pt; }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .student-id-tilt { transform: none !important; transition: none !important; }
+}
+
+.student-id-tear::before,
+.student-id-tear::after {
+  position: absolute;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  content: '';
+}
+.student-id-tear::before { left: -9px; }
+.student-id-tear::after { right: -9px; }
 
 .booking-confirmation-print { display: none; }

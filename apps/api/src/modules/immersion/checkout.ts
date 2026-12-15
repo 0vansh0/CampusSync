@@ -12,6 +12,11 @@ import { businessNow } from './business-clock.js'
 type Actor = Identity
 const actor = (res: { locals: { user?: Actor } }) => res.locals.user!
 function fail(status: number, message: string): never { throw new ApiError(status, 'CHECKOUT_INVALID', message) }
+function adminInstitute(res: { locals: { user?: Actor } }): string {
+  const instituteId = actor(res).instituteId
+  if (!instituteId) throw new ApiError(403, 'CHECKOUT_INVALID', 'An institute-scoped administrator account is required.')
+  return instituteId
+}
 const idSchema = z.string().min(1).max(64)
 const pageSchema = z.object({ page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(30) })
 const requestSchema = z.object({ plannedDeparture: z.string().datetime({ offset: true }), slotId: idSchema.optional(), acknowledged: z.literal(true), notes: z.string().trim().max(1000).optional() }).strict()
@@ -42,11 +47,18 @@ export function createCheckoutOperations(db: PrismaClient, auth: ReturnType<type
   }
 
   router.get('/admin/departure-slots', async (_req, res) => {
-    res.json({ items: await db.departureSlot.findMany({ where: { active: true }, include: { phase: { select: { name: true } }, hostel: { select: { name: true } }, counter: { select: { name: true } } }, orderBy: { startsAt: 'asc' }, take: 300 }) })
+    const instituteId = adminInstitute(res)
+    res.json({ items: await db.departureSlot.findMany({ where: { active: true, hostel: { instituteId }, phase: { event: { programme: { instituteId } } } }, include: { phase: { select: { name: true } }, hostel: { select: { name: true } }, counter: { select: { name: true } } }, orderBy: { startsAt: 'asc' }, take: 300 }) })
   })
   router.post('/admin/departure-slots', async (req, res) => {
+    const instituteId = adminInstitute(res)
     const input = z.object({ phaseId: idSchema, counterId: idSchema, hostelId: idSchema, startsAt: z.string().datetime({ offset: true }), endsAt: z.string().datetime({ offset: true }), capacity: z.number().int().min(1).max(500), instructions: z.string().trim().max(500).default('') }).strict().refine(value => new Date(value.startsAt) < new Date(value.endsAt), 'Slot end must follow start.').parse(req.body)
-    const counter = await db.checkInCounter.findUnique({ where: { id: input.counterId } })
+    const [phase, hostel, counter] = await Promise.all([
+      db.immersionPhase.findFirst({ where: { id: input.phaseId, event: { programme: { instituteId } } }, select: { id: true } }),
+      db.hostel.findFirst({ where: { id: input.hostelId, instituteId }, select: { id: true } }),
+      db.checkInCounter.findFirst({ where: { id: input.counterId, OR: [{ hostel: { instituteId } }, { phase: { event: { programme: { instituteId } } } }] } }),
+    ])
+    if (!phase || !hostel || !counter) throw new ApiError(404, 'CHECKOUT_INVALID', 'Phase, hostel, or counter not found in your institute.')
     if (!counter || (counter.hostelId && counter.hostelId !== input.hostelId) || (counter.phaseId && counter.phaseId !== input.phaseId)) fail(400, 'Choose a counter configured for this hostel and phase.')
     const item = await write(async tx => {
       const created = await tx.departureSlot.create({ data: { ...input, startsAt: new Date(input.startsAt), endsAt: new Date(input.endsAt) } })
@@ -56,11 +68,12 @@ export function createCheckoutOperations(db: PrismaClient, auth: ReturnType<type
     res.status(201).json(item)
   })
   router.post('/admin/turnover/plans', async (req, res) => {
+    const instituteId = adminInstitute(res)
     const input = z.object({ fromPhaseId: idSchema, toPhaseId: idSchema }).strict().refine(value => value.fromPhaseId !== value.toPhaseId, 'Choose two different phases.').parse(req.body)
     const plan = await write(async tx => {
       const [from, to] = await Promise.all([
-        tx.immersionPhase.findUnique({ where: { id: input.fromPhaseId } }),
-        tx.immersionPhase.findUnique({ where: { id: input.toPhaseId } }),
+        tx.immersionPhase.findFirst({ where: { id: input.fromPhaseId, event: { programme: { instituteId } } } }),
+        tx.immersionPhase.findFirst({ where: { id: input.toPhaseId, event: { programme: { instituteId } } } }),
       ])
       if (!from || !to || from.eventId !== to.eventId) fail(404, 'Both phases must belong to the same immersion.')
       if (from.accommodationEnd > to.accommodationStart) fail(409, 'Phase accommodation dates overlap; no turnover plan can be created.')
@@ -82,11 +95,15 @@ export function createCheckoutOperations(db: PrismaClient, auth: ReturnType<type
     res.status(201).json(plan)
   })
   router.get('/admin/housekeeping/checklists', async (req, res) => {
+    const instituteId = adminInstitute(res)
     const query = z.object({ hostelId: idSchema }).strict().parse(req.query)
+    if (!await db.hostel.findFirst({ where: { id: query.hostelId, instituteId }, select: { id: true } })) throw new ApiError(404, 'CHECKOUT_INVALID', 'Hostel not found in your institute.')
     res.json({ items: await db.housekeepingChecklist.findMany({ where: { hostelId: query.hostelId, active: true }, orderBy: [{ roomType: 'asc' }, { updatedAt: 'desc' }] }) })
   })
   router.post('/admin/housekeeping/checklists', async (req, res) => {
+    const instituteId = adminInstitute(res)
     const input = z.object({ hostelId: idSchema, roomType: z.string().trim().max(80).nullable().default(null), items: z.array(z.string().trim().min(2).max(120)).min(1).max(30) }).strict().parse(req.body)
+    if (!await db.hostel.findFirst({ where: { id: input.hostelId, instituteId }, select: { id: true } })) throw new ApiError(404, 'CHECKOUT_INVALID', 'Hostel not found in your institute.')
     const checklist = await db.housekeepingChecklist.create({ data: { ...input, updatedById: actor(res).id } })
     await db.auditLog.create({ data: { actorId: actor(res).id, targetType: 'HOUSEKEEPING_CHECKLIST', targetId: checklist.id, action: 'HOUSEKEEPING_CHECKLIST_CONFIGURED' } })
     res.status(201).json(checklist)
@@ -146,18 +163,20 @@ export function createCheckoutOperations(db: PrismaClient, auth: ReturnType<type
     res.status(201).json(saved)
   })
   router.get('/admin/late-departures', async (req, res) => {
+    const instituteId = adminInstitute(res)
     const page = pageSchema.extend({ status: z.enum(['PENDING','APPROVED','REJECTED','CANCELLED']).optional() }).parse(req.query)
-    const where: Prisma.LateDepartureRequestWhereInput = page.status ? { status: page.status } : {}
+    const where: Prisma.LateDepartureRequestWhereInput = { phase: { event: { programme: { instituteId } } }, ...(page.status ? { status: page.status } : {}) }
     const [items,total] = await db.$transaction([db.lateDepartureRequest.findMany({ where, skip: (page.page-1)*page.limit, take: page.limit, orderBy: [{ status:'asc' },{ createdAt:'desc' }], include: {
       booking: { select: { reference:true, student:{select:{registrationNo:true,user:{select:{name:true}}}}, bed:{select:{label:true,room:{select:{number:true,floor:{select:{hostel:{select:{name:true}}}}}}}} } }, phase:{select:{name:true,checkoutDeadline:true}},
     } }), db.lateDepartureRequest.count({ where })])
     res.json({ items,total,page:page.page,limit:page.limit })
   })
   router.patch('/admin/late-departures/:id', async (req,res) => {
+    const instituteId = adminInstitute(res)
     const requestId = idSchema.parse(req.params.id)
     const input = z.object({ decision: z.enum(['APPROVED','REJECTED']), reason: z.string().trim().min(5).max(1000) }).strict().parse(req.body)
     const saved = await write(async tx => {
-      const request = await tx.lateDepartureRequest.findUnique({ where: { id: requestId }, include: { booking:true } })
+      const request = await tx.lateDepartureRequest.findFirst({ where: { id: requestId, phase: { event: { programme: { instituteId } } } }, include: { booking:true } })
       if (!request) fail(404,'Late-departure request not found.')
       if (request.status !== 'PENDING') {
         if (request.status === input.decision) return request

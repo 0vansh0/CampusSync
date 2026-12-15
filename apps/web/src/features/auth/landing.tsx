@@ -318,7 +318,7 @@ export function Landing() {
               <span className="mt-1 block">{assignment ? phaseIsUpcoming ? `Starts in ${countdownDays} days.` : phaseIsCurrent ? `Day ${phaseDay} of ${phaseDayCount}.` : 'Completed.' : 'Choose your cohort.'}</span>
             </h2>
             <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-600 sm:text-base">{summaryText}</p>
-            {usingFallbackSchedule && <p role="status" className="mt-2 text-xs text-amber-800">Configured December 2026 fallback schedule is shown because published schedule data is unavailable. Confirm travel details with your programme office.</p>}
+            {usingFallbackSchedule && <div role="status" className="mt-3 space-y-2"><span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">{t('landingHostels.fallbackBadge')}</span><p className="text-xs text-amber-800">Configured December 2026 fallback schedule is shown because published schedule data is unavailable. Confirm travel details with your programme office.</p></div>}
 
             <div className="mt-6 flex flex-wrap items-center gap-2.5">
               <span className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2 text-xs shadow-2xs"><span className="font-semibold uppercase text-slate-400">Programme</span><span className="font-semibold text-slate-900">{compactProgrammeLabel || 'Choose programme'}</span></span>
@@ -397,7 +397,7 @@ export function Landing() {
             </div>
             <div className="space-y-1.5 lg:max-w-md">
               <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">{t('landingHostels.description')}</p>
-              {usingFallbackSchedule && <p role="status" className="text-xs font-medium leading-relaxed text-amber-700">{t('landingHostels.fallbackNotice')}</p>}
+              {usingFallbackSchedule && <div role="status" className="space-y-2"><span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">{t('landingHostels.fallbackBadge')}</span><p className="text-xs font-medium leading-relaxed text-amber-700">{t('landingHostels.fallbackNotice')}</p></div>}
             </div>
           </div>
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { configuredCommunicationProviders, providerAvailable } from '../apps/api/src/modules/communication/providers.js'
-import { isFeatureEnabled } from '../apps/api/src/modules/pilot.js'
+import { isFeatureEnabled, pilotReadiness } from '../apps/api/src/modules/pilot.js'
 
 describe('pilot feature and notification foundations', () => {
   it('uses the most specific hostel and role feature flag', async () => {
@@ -22,5 +22,10 @@ describe('pilot feature and notification foundations', () => {
 
   it('does not configure fallback delivery adapters in production', () => {
     expect(configuredCommunicationProviders({ NODE_ENV: 'production' })).toEqual({})
+  })
+
+  it('reports exactly the three measured pilot readiness checks', () => {
+    expect(pilotReadiness(100, 0, 2)).toMatchObject({ passed: 3, total: 3, ticks: [true, true, true] })
+    expect(pilotReadiness(0, 0, 0)).toMatchObject({ passed: 1, total: 3, ticks: [false, true, false] })
   })
 })

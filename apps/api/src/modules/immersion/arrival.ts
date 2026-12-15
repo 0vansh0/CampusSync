@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto'
-import type { PrismaClient } from '@prisma/client'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import type { Prisma, PrismaClient } from '@prisma/client'
 import QRCode from 'qrcode'
 import PDFDocument from 'pdfkit'
 import { z } from 'zod'
@@ -9,17 +9,23 @@ import { problem } from './model.js'
 import { businessNow } from './business-clock.js'
 import { assertBedAccommodationCategory, normalizeAccommodationCategory } from './accommodation-eligibility.js'
 
-const tokenHash = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex')
-const opaqueToken = () => randomBytes(32).toString('base64url')
+export const passTokenHash = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex')
+export const digitalPassToken = (passId: string, version: number) => {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret || secret.length < 32) throw new Error('Digital pass signing is not configured.')
+  const signature = createHmac('sha256', secret).update(`campussync.digital-pass.v1:${passId}:${version}`).digest('base64url')
+  return `${passId}.${version}.${signature}`
+}
 const bookingInclude = {
   student: { include: { user: { select: { name: true } }, batch: { include: { programme: true } }, semester: true } },
   event: true,
   phase: true,
   bed: { include: { room: { include: { floor: { include: { block: true, hostel: true } } } } } },
 } as const
+type PassBooking = Prisma.StudentBookingGetPayload<{ include: typeof bookingInclude }>
 
 export const passIdSchema = z.string().trim().min(1).max(80)
-export const issuePassInput = z.object({ bookingId: passIdSchema }).strict()
+export const issuePassInput = z.object({ bookingId: passIdSchema, reissue: z.literal(true).optional() }).strict()
 export const reserveSlotInput = z.object({ bookingId: passIdSchema, slotId: passIdSchema }).strict()
 export const delayInput = z.object({ arrival: z.string().datetime({ offset: true }), message: z.string().trim().max(600).default(''), assistanceRequested: z.boolean().default(false) }).strict()
 export const counterInput = z.object({ code: z.string().trim().min(1).max(40), name: z.string().trim().min(1).max(100), hostelId: passIdSchema.nullable().optional(),
@@ -37,7 +43,7 @@ export const checkInInput = z.object({ counterId: passIdSchema, token: z.string(
   identityConfirmed: z.literal(true), verificationMethod: z.enum(['QR','MANUAL']), idempotencyKey: z.string().uuid() }).strict().refine(value => value.token || value.bookingReference,
   { message: 'Provide a pass QR token or booking reference.' })
 
-export async function issueDigitalPass(db: Db, studentUserId: string, bookingId: string) {
+export async function issueDigitalPass(db: Db, studentUserId: string, bookingId: string, options: { reissue?: boolean } = {}) {
   const booking = await db.studentBooking.findFirst({ where: { id: bookingId, student: { userId: studentUserId } }, include: bookingInclude })
   if (!booking || booking.status !== 'CONFIRMED' || booking.cancelledAt) throw problem('A confirmed reservation is required before issuing a pass.', 404)
   await assertBedAccommodationCategory(db, booking.bedId, booking.student.accommodationCategory)
@@ -47,19 +53,46 @@ export async function issueDigitalPass(db: Db, studentUserId: string, bookingId:
   }
   const now = businessNow()
   if (now >= booking.endsAt) throw problem('This accommodation period has ended.', 409)
+  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${bookingId}, 6119047))::text AS locked`
+  const current = await db.digitalAllotmentPass.findFirst({ where: { bookingId, status: { in: ['ISSUED','ACTIVE'] } }, orderBy: { version: 'desc' } })
+  if (current && !options.reissue) {
+    const token = digitalPassToken(current.id, current.version)
+    if (passTokenHash(token) === current.tokenHash && (!current.expiresAt || current.expiresAt > businessNow())) {
+      return digitalPassResponse(booking, current, token)
+    }
+    // Old opaque tokens were stored only as hashes and cannot be reconstructed. Keep the
+    // still-valid pass active; only an explicit student reissue may replace it.
+    return digitalPassResponse(booking, current, null)
+  }
+  if (current) await db.digitalAllotmentPass.updateMany({
+    where: { bookingId, status: { in: ['ISSUED','ACTIVE'] } },
+    data: { status: 'SUPERSEDED', reason: options.reissue ? 'Explicitly reissued by the student' : 'Replaced by a newly issued pass' },
+  })
   const currentVersion = await db.digitalAllotmentPass.aggregate({ where: { bookingId }, _max: { version: true } })
   const version = (currentVersion._max.version ?? 0) + 1
-  const token = opaqueToken()
-  await db.digitalAllotmentPass.updateMany({ where: { bookingId, status: { in: ['ISSUED','ACTIVE'] } }, data: { status: 'SUPERSEDED', reason: 'Replaced by a newly issued pass' } })
-  const pass = await db.digitalAllotmentPass.create({ data: { bookingId, version, tokenHash: tokenHash(token), status: 'ACTIVE', expiresAt: booking.endsAt } })
-  const payload = JSON.stringify({ v: 1, t: token })
-  const qrDataUrl = await QRCode.toDataURL(payload, { errorCorrectionLevel: 'M', margin: 1, width: 320 })
-  const qrSvg = await QRCode.toString(payload, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, width: 320, color: { dark: '#14234B', light: '#FFFFFF' } })
+  const id = randomUUID()
+  const token = digitalPassToken(id, version)
+  const pass = await db.digitalAllotmentPass.create({ data: { id, bookingId, version, tokenHash: passTokenHash(token), status: 'ACTIVE', expiresAt: booking.endsAt } })
+  const response = await digitalPassResponse(booking, pass, token)
+  await db.auditLog.create({ data: { actorId: studentUserId, immersionId: booking.eventId, targetType: 'DIGITAL_PASS', targetId: pass.id,
+    action: 'DIGITAL_PASS_ISSUED', detail: { bookingId, version, reissued: !!options.reissue } } })
+  return response
+}
+
+async function digitalPassResponse(booking: PassBooking, pass: { id: string; version: number; status: string; issuedAt: Date; expiresAt: Date | null }, token: string | null) {
   const { student, event, phase, bed } = booking
-  const room = bed.room
-  const floor = room.floor
+  if (!phase) throw problem('This reservation is not linked to a phase and cannot produce a digital pass.', 409)
+  const { room } = bed
+  const { floor } = room
+  let qrDataUrl: string | null = null
+  let qrSvg: string | null = null
+  if (token) {
+    const payload = JSON.stringify({ v: 1, t: token })
+    qrDataUrl = await QRCode.toDataURL(payload, { errorCorrectionLevel: 'M', margin: 1, width: 320 })
+    qrSvg = await QRCode.toString(payload, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, width: 320, color: { dark: '#14234B', light: '#FFFFFF' } })
+  }
   const passData = {
-    id: pass.id, instituteId: floor.hostel.instituteId, reference: booking.reference, version, status: pass.status, issuedAt: pass.issuedAt.toISOString(), expiresAt: pass.expiresAt?.toISOString() ?? null,
+    id: pass.id, instituteId: floor.hostel.instituteId, reference: booking.reference, version: pass.version, status: pass.status, issuedAt: pass.issuedAt.toISOString(), expiresAt: pass.expiresAt?.toISOString() ?? null,
     student: { name: student.user.name, rollNumber: student.registrationNo, programme: student.batch.programme.name,
       specialization: student.specializationCode, semester: student.semester?.name ?? null },
     immersion: { name: event.name, timezone: event.timezone }, phase: { name: phase.name, number: phase.number,
@@ -68,17 +101,21 @@ export async function issueDigitalPass(db: Db, studentUserId: string, bookingId:
     instructions: phase.instructions || event.instructions,
     qrDataUrl,
     qrSvg,
+    requiresReissue: !token,
   }
-  await db.auditLog.create({ data: { actorId: studentUserId, immersionId: event.id, targetType: 'DIGITAL_PASS', targetId: pass.id,
-    action: 'DIGITAL_PASS_ISSUED', detail: { bookingId, version } } })
   return passData
 }
 
-export async function passMetadata(db: PrismaClient, studentUserId: string, bookingId: string) {
+export async function passMetadata(db: Db | PrismaClient, studentUserId: string, bookingId: string) {
   const pass = await db.digitalAllotmentPass.findFirst({ where: { bookingId, booking: { student: { userId: studentUserId } } },
-    orderBy: { version: 'desc' }, select: { id: true, version: true, status: true, issuedAt: true, expiresAt: true, reason: true,
-      booking: { select: { reference: true, status: true, eventId: true, phase: { select: { name: true, accommodationStart: true, accommodationEnd: true } }, bed: { select: { label: true, room: { select: { number: true, floor: { select: { label: true, hostel: { select: { id: true, name: true, instituteId: true } }, block: { select: { name: true } } } } } } } } } } } })
-  return pass ? { ...pass, instituteId: pass.booking.bed.room.floor.hostel.instituteId } : null
+    orderBy: { version: 'desc' }, include: { booking: { include: bookingInclude } } })
+  if (!pass) return null
+  const { booking, ...metadata } = pass
+  const token = digitalPassToken(pass.id, pass.version)
+  const recoverable = pass.status === 'ACTIVE' && booking.status === 'CONFIRMED' && !booking.cancelledAt
+    && (!pass.expiresAt || pass.expiresAt > businessNow()) && passTokenHash(token) === pass.tokenHash && !!booking.phase
+  if (!recoverable) return { ...metadata, instituteId: booking.bed.room.floor.hostel.instituteId, qrDataUrl: null, qrSvg: null, requiresReissue: pass.status === 'ACTIVE' }
+  return digitalPassResponse(booking, pass, token)
 }
 
 export async function revokeBookingPasses(db: Db, bookingId: string, reason: string, now = businessNow()) {
@@ -86,8 +123,8 @@ export async function revokeBookingPasses(db: Db, bookingId: string, reason: str
 }
 
 export async function verifyPassToken(db: Db | PrismaClient, rawToken: string, now = businessNow()) {
-  if (!/^[A-Za-z0-9_-]{40,60}$/.test(rawToken)) throw problem('Pass QR is not recognized.', 404)
-  const pass = await db.digitalAllotmentPass.findUnique({ where: { tokenHash: tokenHash(rawToken) }, include: { booking: { include: bookingInclude } } })
+  if (!/^[A-Za-z0-9_-]{1,40}\.\d{1,8}\.[A-Za-z0-9_-]{43}$/.test(rawToken) && !/^[A-Za-z0-9_-]{40,60}$/.test(rawToken)) throw problem('Pass QR is not recognized.', 404)
+  const pass = await db.digitalAllotmentPass.findUnique({ where: { tokenHash: passTokenHash(rawToken) }, include: { booking: { include: bookingInclude } } })
   if (!pass || pass.status !== 'ACTIVE' || (pass.expiresAt && pass.expiresAt <= now)) throw problem('This pass is invalid, expired or has been replaced.', 409)
   const booking = pass.booking
   if (booking.status !== 'CONFIRMED' || booking.cancelledAt || !booking.phase || ['CANCELLED','ARCHIVED','COMPLETED'].includes(booking.phase.status)) throw problem('The reservation is no longer valid.', 409)
@@ -107,6 +144,7 @@ export async function authorizedCounter(db: Db | PrismaClient, userId: string, c
 }
 
 export async function createPdf(pass: Awaited<ReturnType<typeof issueDigitalPass>>) {
+  if (!pass.qrDataUrl) throw problem('This older pass cannot be rendered. Explicitly reissue the pass before downloading a new PDF.', 409)
   const qr = Buffer.from(pass.qrDataUrl.slice(pass.qrDataUrl.indexOf(',') + 1), 'base64')
   return new Promise<Buffer>((resolve, reject) => {
     const document = new PDFDocument({ size: 'A5', margin: 28, info: { Title: 'CampusSync Hostel Allotment Pass', Author: 'CampusSync prototype' } })

@@ -55,7 +55,7 @@ export function Workspace() {
     <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:bg-white focus:p-3">{t('accessibility.skip')}</a>
     <TopMenuHeader portal={portal} signOut={signOut} pending={pending}/>
     <main id="main" tabIndex={-1} className={`relative mx-auto max-w-7xl space-y-6 px-4 ${user.role === 'STUDENT' ? 'pb-28 sm:pb-8' : 'pb-7 sm:pb-8'} pt-20 sm:px-6 sm:pt-24`}>
-      {user.role==='STUDENT'&&<div className="text-sm font-medium text-slate-500">{t('portal.student')} <span className="mx-1">/</span><span className="text-slate-800">{page}</span></div>}
+      {user.role==='STUDENT'&&location.pathname !== '/student/overview'&&<div className="text-sm font-medium text-slate-500">{t('portal.student')} <span className="mx-1">/</span><span className="text-slate-800">{page}</span></div>}
       {error&&<ErrorState message={error}/>}
       {user.role === 'ADMIN' && location.pathname !== '/admin' && <AdminGlobalSearch />}
       {user.role === 'ADMIN' && location.pathname !== '/admin' && <div className="flex justify-end"><RealtimeConnectionBadge /></div>}

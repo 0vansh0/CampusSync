@@ -4,7 +4,7 @@ import { passMetadata } from '../immersion/arrival.js'
 import { phaseAvailability } from '../immersion/booking.js'
 import { studentPhases } from '../immersion/phases.js'
 import { staffHostel } from '../inventory/read.js'
-import { approvedKnowledgeSource } from './knowledge.js'
+import { approvedKnowledgeSource, policyCorpusNotice } from './knowledge.js'
 
 export type AssistantLocale = 'en' | 'hi' | 'hinglish'
 export type AssistantToolId = 'getMyProfile' | 'getMyPhase' | 'getMyBooking' | 'getMyDigitalPassStatus' | 'getEligibleAccommodation' | 'getAssignedArrivals' | 'getRoomReadiness' | 'getTurnoverSchedule' | 'getImmersionSummary' | 'getInventorySummary' | 'getPendingApprovals' | 'searchApprovedPolicies'
@@ -151,8 +151,11 @@ const definitions: readonly ToolDefinition[] = [
       const results = await approvedKnowledgeSource.search(query.slice(0, 1200))
       const text = results.length
         ? results.slice(0, 3).map(item => `${item.title}: ${item.excerpt} · ${item.source} · updated ${item.updatedAt}`).join('\n')
-        : copy(locale, 'No approved searchable policy source is configured. Please use the policy documents linked from your portal.', 'कोई स्वीकृत खोज योग्य नीति स्रोत कॉन्फ़िगर नहीं है। कृपया पोर्टल के नीति दस्तावेज़ देखें।', 'Approved searchable policy source configured nahi hai. Portal mein linked policy documents dekhein.')
-      return { title: 'Approved policies', text, source: results.length ? 'Approved policy corpus' : 'Knowledge source configuration', observedAt: stamp() }
+        : copy(locale,
+          `${policyCorpusNotice} Please confirm with your programme office.`,
+          'आधिकारिक CampusSync नीति दस्तावेज़ अभी जुड़े नहीं हैं। यह सहायक नीति, समय-सीमा या संस्थान की आवश्यकताओं की पुष्टि नहीं कर सकता। कृपया कार्यक्रम कार्यालय से पुष्टि करें।',
+          'Official CampusSync policy documents abhi connected nahi hain. Assistant policy, deadlines, ya institutional requirements verify nahi kar sakta. Programme office se confirm karein.')
+      return { title: results.length ? 'Approved policies' : 'Policy source unavailable', text, source: results.length ? 'Approved policy corpus' : 'No approved policy corpus connected', observedAt: stamp() }
     },
   },
 ]

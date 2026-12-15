@@ -109,10 +109,14 @@ export async function publish(db: Db, event: Event, actor: string, raw: unknown)
   if (event.releasedAt) {
     const old = await db.immersionBedAllocation.findMany({ where: { eventId: event.id, active: true }, select: { id: true, bedId: true } })
     const removed = old.filter(row => !selected.has(row.bedId)).map(row => row.id)
-    for (let offset = 0; offset < removed.length; offset += 1000) await db.immersionBedAllocation.updateMany({ where: { id: { in: removed.slice(offset, offset + 1000) } }, data: { active: false } })
+    if (removed.length) await db.immersionBedAllocation.updateMany({ where: { id: { in: removed } }, data: { active: false } })
   }
-  for (let offset = 0; offset < plan.beds.length; offset += 1000) {
-    const rows = plan.beds.slice(offset, offset + 1000).map(bed => Prisma.sql`(
+  // Each row contributes eight bind values. A 5,000-row chunk stays below
+  // PostgreSQL's bind-parameter ceiling while avoiding hundreds of small
+  // round trips for large synthetic or operational releases.
+  const allocationChunkSize = 5_000
+  for (let offset = 0; offset < plan.beds.length; offset += allocationChunkSize) {
+    const rows = plan.beds.slice(offset, offset + allocationChunkSize).map(bed => Prisma.sql`(
       md5(${event.id} || ':' || ${bed.id}), ${event.id}, ${bed.id}, ${plan.schedule.accommodationStart.toISOString().slice(0, -1)}::timestamp, ${plan.schedule.accommodationEnd.toISOString().slice(0, -1)}::timestamp,
       ${bed.category}, ${bed.pool}::"InventoryPool", true, now() AT TIME ZONE 'UTC')`)
     await db.$executeRaw`INSERT INTO "ImmersionBedAllocation" (id,"eventId","bedId","startsAt","endsAt",category,pool,active,"updatedAt")
@@ -123,8 +127,11 @@ export async function publish(db: Db, event: Event, actor: string, raw: unknown)
   await db.immersionBatch.deleteMany({ where: { eventId: event.id } })
   if (draft.batchIds?.length) await db.immersionBatch.createMany({ data: [...new Set(draft.batchIds)].map(batchId => ({ eventId: event.id, batchId })) })
   await db.immersionEligibility.updateMany({ where: { eventId: event.id, manual: false }, data: { state: 'INELIGIBLE', reason: 'Outside the current published academic rules' } })
-  for (let offset = 0; offset < plan.candidates.length; offset += 1000) {
-    const rows = plan.candidates.slice(offset, offset + 1000).filter(candidate => !candidate.manual).map(candidate => Prisma.sql`(
+  // Five values per row; use bounded chunks to stay below PostgreSQL's
+  // parameter limit without serial per-candidate writes.
+  const eligibilityChunkSize = 5_000
+  for (let offset = 0; offset < plan.candidates.length; offset += eligibilityChunkSize) {
+    const rows = plan.candidates.slice(offset, offset + eligibilityChunkSize).filter(candidate => !candidate.manual).map(candidate => Prisma.sql`(
       ${event.id}, ${candidate.id}, ${candidate.state}::"EligibilityStatus", ${candidate.state === 'ELIGIBLE' ? 'Matches verified academic eligibility' : candidate.state === 'PENDING_VERIFICATION' ? 'Verification required' : 'Academic or verification status is ineligible'}, now() AT TIME ZONE 'UTC')`)
     if (rows.length) await db.$executeRaw`INSERT INTO "ImmersionEligibility" ("eventId","studentId",state,reason,"updatedAt")
       VALUES ${Prisma.join(rows)} ON CONFLICT ("eventId","studentId") DO UPDATE SET state=excluded.state,reason=excluded.reason,"updatedAt"=excluded."updatedAt"

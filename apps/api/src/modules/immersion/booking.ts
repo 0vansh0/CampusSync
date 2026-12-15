@@ -187,6 +187,7 @@ export async function createPhaseBookingHold(db: Db, phaseId: string, userId: st
   `
   if (!rows.length || rows[0].category !== category(student.accommodationCategory)) throw problem('This bed is not released for your accommodation category.', 404)
   await assertBedAccommodationCategory(db, input.bedId, student.accommodationCategory)
+  await expireStaleBedHolds(db, phase.eventId, input.bedId, now)
   const check = await phaseInventoryPreview(db, phaseId, { beds: [{ bedId: input.bedId, pool: 'GENERAL', category: rows[0].category }] })
   if (!check.beds[0]?.valid) throw problem('This bed is restricted, occupied or no longer operational.', 409)
   const repeated = await db.studentBooking.findFirst({ where: { eventId: phase.eventId, studentId: student.id, idempotencyKey: input.idempotencyKey } })
@@ -245,12 +246,7 @@ export async function createHold(db: Db, eventId: string, userId: string, raw: u
   await assertBedAccommodationCategory(db, input.bedId, student.accommodationCategory)
   const operational = await db.$queryRaw<Array<{ conflicted: boolean }>>`SELECT conflicted FROM "ImmersionAllocationOperational" WHERE id=${allocation.id}`
   if (!operational.length || operational[0].conflicted) throw problem('This bed is currently restricted or under maintenance.')
-  const stale = await db.studentBooking.findMany({ where: { bedId: input.bedId, status: 'HOLD', holdExpiresAt: { lte: now } }, select: { id: true } })
-  if (stale.length) {
-    await db.studentBooking.updateMany({ where: { id: { in: stale.map(item => item.id) }, status: 'HOLD' }, data: { status: 'EXPIRED' } })
-    await db.studentBookingHistory.createMany({ data: stale.map(item => ({ bookingId: item.id, from: 'HOLD' as const, to: 'EXPIRED' as const, reason: 'Hold expiration' })) })
-    await db.scheduledJob.updateMany({ where: { eventId, key: { in: stale.map(item => 'booking-hold:' + item.id) }, doneAt: null }, data: { doneAt: now } })
-  }
+  await expireStaleBedHolds(db, eventId, input.bedId, now)
   const overlap = await db.studentBooking.count({ where: { bedId: input.bedId, status: { in: ['HOLD','CONFIRMED'] }, startsAt: { lt: allocation.endsAt }, endsAt: { gt: allocation.startsAt } } })
   if (overlap) throw problem('This bed was just claimed. Choose another bed.')
   const studentOverlap = await db.studentBooking.count({ where: { studentId: student.id, status: { in: ['HOLD','CONFIRMED'] }, startsAt: { lt: allocation.endsAt }, endsAt: { gt: allocation.startsAt }, OR: [{ status: 'CONFIRMED' }, { holdExpiresAt: { gt: now } }] } })
@@ -271,6 +267,15 @@ export async function createHold(db: Db, eventId: string, userId: string, raw: u
     }
     throw error
   }
+}
+
+async function expireStaleBedHolds(db: Db, eventId: string, bedId: string, now: Date) {
+  const stale = await db.studentBooking.findMany({ where: { eventId, bedId, status: 'HOLD', holdExpiresAt: { lte: now } }, select: { id: true } })
+  if (!stale.length) return
+  const ids = stale.map(item => item.id)
+  await db.studentBooking.updateMany({ where: { id: { in: ids }, status: 'HOLD', holdExpiresAt: { lte: now } }, data: { status: 'EXPIRED' } })
+  await db.studentBookingHistory.createMany({ data: stale.map(item => ({ bookingId: item.id, from: 'HOLD' as const, to: 'EXPIRED' as const, reason: 'Hold expiration before new bed claim' })) })
+  await db.scheduledJob.updateMany({ where: { eventId, key: { in: ids.map(id => 'booking-hold:' + id) }, doneAt: null }, data: { doneAt: now } })
 }
 
 export async function confirmHold(db: Db, eventId: string, userId: string, bookingId: string, acknowledged: boolean, now = businessNow()) {

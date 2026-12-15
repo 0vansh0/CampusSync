@@ -9,6 +9,7 @@ import { Badge, Card, Empty, ErrorState, Loading, Table } from '@/components/ui/
 import { authorized, getData, logout, useSession } from '@/services/api'
 import { useTranslation } from 'react-i18next'
 import { formatLocalizedDate, formatLocalizedNumber } from '@/i18n/format'
+import { cleanOverviewUpdate, formatOverviewDateTime, safeOverviewUpdateBody } from '@/features/student-overview-utils'
 import { useRealtimeStatus } from '@/services/realtime'
 import { StudentPrivacyControls, subscribeToBrowserPush, unsubscribeFromBrowserPush } from '@/features/student-privacy-controls'
 import { AdminGlobalSearch } from '@/features/admin-search'
@@ -16,7 +17,6 @@ import { RealtimeConnectionBadge } from '@/services/realtime'
 
 const number = { format: formatLocalizedNumber }
 const date = { format: (value: Date) => formatLocalizedDate(value, {}, 'Asia/Kolkata') }
-const dateTime = (value: string | Date, timezone = 'Asia/Kolkata') => formatLocalizedDate(value, { hour: 'numeric', minute: '2-digit' }, timezone)
 
 type StudentDashboardData = {
   businessNow: string
@@ -36,7 +36,7 @@ type StudentPhaseSummary = {
   registration: { attendance: string; accommodation: boolean } | null
   phase: { id: string; eventId: string; name: string; number: number; status: string; accommodationStart: string; accommodationEnd: string; bookingOpen: string | null; bookingClose: string | null; registrationOpen: string | null; registrationDeadline: string | null; registrationOpenNow: boolean; bookingOpenNow: boolean; checkInOpen: string | null; checkoutDeadline: string | null; event: { id: string; name: string; timezone: string; instructions: string; status: string } }
 }
-type StudentBookingSummary = { id: string; reference: string | null; status: string; startsAt: string; endsAt: string; event: { id: string; name: string; timezone: string; instructions: string }; bed: { label: string; room: { number: string; floor: { label: string; hostel: { name: string }; block: { name: string } | null } } }; admission?: { checkedInAt: string | null; checkout: { departureAt: string } | null } | null }
+type StudentBookingSummary = { id: string; reference: string | null; status: string; startsAt: string; endsAt: string; phase: { id: string; name: string }; event: { id: string; name: string; timezone: string; instructions: string }; bed: { label: string; room: { number: string; floor: { label: string; hostel: { name: string }; block: { name: string } | null } } }; admission?: { checkedInAt: string | null; checkout: { departureAt: string } | null } | null }
 
 function useResource<T>(path: string) {
   const userId = useSession(state => state.session?.user.id)
@@ -133,11 +133,11 @@ const adminDateTime = (value: string, zone = 'Asia/Kolkata') => new Intl.DateTim
 function AdminDashboard() {
   const [eventId, setEventId] = useState('')
   const [phaseId, setPhaseId] = useState('')
+  const reduceMotion = useReducedMotion()
   const queryParams = new URLSearchParams()
   if (eventId) queryParams.set('eventId', eventId)
   if (phaseId) queryParams.set('phaseId', phaseId)
   const query = useResource<AdminOverviewData>('/admin/overview' + (queryParams.size ? '?' + queryParams.toString() : ''))
-  const reduceMotion = useReducedMotion()
   if (query.isPending) return <Loading />
   if (query.isError) return <ErrorState message={query.error.message} retry={() => void query.refetch()} />
   const data = query.data
@@ -259,7 +259,6 @@ function StudentDashboard() {
   const bookings = useResource<{ items: StudentBookingSummary[] }>('/immersion/student/bookings')
   const queryClient = useQueryClient()
   const currentUserId = useSession(state => state.session?.user.id)
-  const reduceMotion = useReducedMotion()
   const [savingAttendance, setSavingAttendance] = useState(false)
   const [attendanceError, setAttendanceError] = useState('')
   if (query.isPending || phases.isPending || bookings.isPending) return <Loading />
@@ -273,7 +272,6 @@ function StudentDashboard() {
   const phaseRecord = data.phase ? eligiblePhases.find(item => item.phase.id === data.phase?.id) : undefined
   const phase = data.phase
   const timezone = phase?.event.timezone ?? 'Asia/Kolkata'
-  const cohort = student ? [student.batch.programme.name, student.specializationCode, student.semester?.name].filter(Boolean).join(' · ') : t('student.academicUnavailable')
   const allBookings = bookings.data.items
   const validBookings = allBookings.filter(item => ['HOLD', 'CONFIRMED', 'WAITLISTED'].includes(item.status))
   const currentBooking = validBookings.find(item => item.status === 'CONFIRMED' && phase && Date.parse(item.startsAt) < Date.parse(phase.accommodationEnd) && Date.parse(item.endsAt) > Date.parse(phase.accommodationStart))
@@ -283,21 +281,9 @@ function StudentDashboard() {
   const recordedAttendance = !!registration
   const phaseStartDate = phase ? phase.checkInOpen ?? phase.accommodationStart : null
   const phaseEndDate = phase ? phase.checkoutDeadline ?? phase.accommodationEnd : null
-  const phaseStart = phaseStartDate ? dateTime(phaseStartDate, timezone) : t('student.datesPending')
-  const phaseEnd = phaseEndDate ? dateTime(phaseEndDate, timezone) : t('student.datesPending')
-  const bookingOpening = phaseRecord?.phase.bookingOpen ?? null
-  const bookingClosing = phaseRecord?.phase.bookingClose ?? null
-  const now = Date.parse(data.businessNow)
-  const bookingOpen = phaseRecord?.phase.bookingOpenNow === true
-  const bookingInFuture = !!bookingOpening && Date.parse(bookingOpening) > now
   const registrationOpen = phaseRecord?.phase.registrationOpenNow === true
-  const arrivalDate = phaseStartDate ? Date.parse(phaseStartDate) : NaN
-  const departureDate = phaseEndDate ? Date.parse(phaseEndDate) : NaN
-  const arrivalSoon = Number.isFinite(arrivalDate) && arrivalDate >= now && arrivalDate - now <= 3 * 86400000
-  const departureSoon = Number.isFinite(departureDate) && departureDate >= now && departureDate - now <= 86400000
   const checkedInAt = currentBooking?.admission?.checkedInAt
   const checkedOutAt = currentBooking?.admission?.checkout?.departureAt
-  const cardMotion = reduceMotion ? {} : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { duration: .28 } }
 
   async function confirmAttendance() {
     if (!phaseRecord) return
@@ -315,77 +301,101 @@ function StudentDashboard() {
     } finally { setSavingAttendance(false) }
   }
 
-  let actionLabel: string
-  let actionDetail: string
-  let actionHref: string | null = null
-  let actionDisabled = false
-  let actionClick: (() => void) | null = null
-  if (!phase) {
-    actionLabel = data.phaseAssignment.status === 'PROFILE_MISSING' ? t('studentAction.administrator') : t('studentAction.help')
-    actionDetail = data.phaseAssignment.message
-    actionHref = '/student/support'
-  } else if (!attending && !currentBooking) {
-    if (registrationOpen) { actionLabel = savingAttendance ? t('studentAction.saving') : t('studentAction.attendance'); actionDetail = t('studentAction.attendanceDetail'); actionClick = () => void confirmAttendance(); actionDisabled = savingAttendance }
-    else { actionLabel = t('studentAction.support'); actionDetail = recordedAttendance ? t('studentAction.registrationClosed') : t('studentAction.registrationUnavailable'); actionHref = '/student/support' }
-  } else if (currentBooking?.status === 'WAITLISTED') {
-    actionLabel = t('studentAction.waitlist'); actionDetail = t('studentAction.waitlistDetail'); actionHref = '/student/bookings'
-  } else if (!currentBooking && bookingInFuture) {
-    actionLabel = t('studentAction.bookingOpens', { time: dateTime(bookingOpening!, timezone) }); actionDetail = t('studentAction.bookingOpensDetail'); actionDisabled = true
-  } else if (!currentBooking && bookingOpen) {
-    actionLabel = t('studentAction.book'); actionDetail = t('studentAction.bookDetail'); actionHref = '/student/accommodation'
-  } else if (!currentBooking) {
-    actionLabel = t('studentAction.options'); actionDetail = bookingClosing && Date.parse(bookingClosing) <= now ? t('studentAction.windowClosed') : t('studentAction.notAvailable'); actionHref = '/student/accommodation'
-  } else if (checkedOutAt) {
-    actionLabel = t('studentAction.history'); actionDetail = t('studentAction.completed'); actionHref = '/student/bookings?view=history'
-  } else if (checkedInAt && departureSoon) {
-    actionLabel = t('studentAction.checkout'); actionDetail = `${t('student.checkout')} · ${phaseEnd}.`; actionHref = '/student/bookings'
-  } else if (checkedInAt) {
-    actionLabel = t('studentAction.manage'); actionDetail = t('studentAction.activeStay'); actionHref = '/student/bookings'
-  } else if (arrivalSoon || (Number.isFinite(arrivalDate) && arrivalDate <= now)) {
-    actionLabel = data.booking.passes ? t('studentAction.passArrival') : t('studentAction.getPass'); actionDetail = `${t('student.checkin')} · ${phaseStart}.`; actionHref = '/student/bookings?view=passes'
-  } else {
-    actionLabel = t('studentAction.invite'); actionDetail = t('studentAction.inviteDetail'); actionHref = '/student/roommates'
-  }
-
-  const room = currentBooking ? `${currentBooking.bed.room.floor.hostel.name}${currentBooking.bed.room.floor.block ? ` · ${currentBooking.bed.room.floor.block.name}` : ''} · Room ${currentBooking.bed.room.number} · Bed ${currentBooking.bed.label}` : null
-  const headline = currentBooking ? currentBooking.status === 'HOLD' ? 'Finish your accommodation booking' : 'Your accommodation is confirmed' : phase ? `${phase.event.name} · ${phase.name}` : 'Your campus stay'
   const assignmentLabels: Record<string, string> = { PROFILE_MISSING: 'Profile not linked', ACADEMIC_INCOMPLETE: 'Academic details incomplete', VERIFICATION_PENDING: 'Verification pending', VERIFICATION_REJECTED: 'Verification needs attention', NO_ACTIVE_IMMERSION: 'No active immersion', NO_MATCHING_RULE: 'No matching phase', RECALCULATION_REQUIRED: 'Assignment pending review', ELIGIBILITY_CONFLICT: 'Eligibility conflict' }
   const bookingStatus = currentBooking?.status === 'CONFIRMED' ? checkedOutAt ? 'Completed' : checkedInAt ? 'Checked in' : 'Confirmed' : currentBooking?.status === 'HOLD' ? 'In progress' : !phase ? assignmentLabels[data.phaseAssignment.status] ?? 'Phase not assigned' : attending ? 'Attendance confirmed' : recordedAttendance ? 'Response saved' : 'Attendance needed'
-  const quickLinks = [
-    { label: t('nav.book'), to: '/student/accommodation', disabled: !phase || !!currentBooking },
-    { label: t('nav.booking'), to: '/student/bookings', disabled: false },
-    { label: t('nav.roommates'), to: '/student/roommates', disabled: false },
-    { label: t('nav.pass'), to: '/student/bookings?view=passes', disabled: !currentBooking || currentBooking.status !== 'CONFIRMED' },
-    { label: t('nav.arrival'), to: '/student/bookings', disabled: !currentBooking || currentBooking.status !== 'CONFIRMED' },
-    { label: t('nav.help'), to: '/student/support', disabled: false },
-  ]
 
-  return <div className="space-y-6">
-    <div className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t('student.greeting', { name: student?.name ?? 'there' })}</h1><p className="mt-1 text-sm text-slate-600">{t('student.tagline')}</p></div>{phase && <span className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm"><CheckCircle2 size={16} className="text-emerald-600" />{cohort} · {t('student.phase', { number: phase.number })}</span>}</div>
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      <motion.section {...cardMotion} className="rounded-3xl bg-white p-6 shadow-[0_4px_24px_rgba(15,23,42,0.04)] sm:p-8 lg:col-span-8">
-        <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm font-medium text-slate-500">{phase?.event.name ?? 'Campus immersion'}</p><h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{headline}</h2></div><span className={`rounded-full px-3 py-1.5 text-sm font-medium ${currentBooking?.status === 'CONFIRMED' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{bookingStatus}</span></div>
-        {student && <div className="mt-6 grid gap-x-5 gap-y-4 border-t border-slate-100 pt-5 sm:grid-cols-2 lg:grid-cols-3" aria-label="Academic profile">
-          <div><p className="text-xs font-medium text-slate-500">Roll number</p><p className="mt-1 break-words text-sm font-semibold">{student.registrationNo}</p></div>
-          <div><p className="text-xs font-medium text-slate-500">Programme</p><p className="mt-1 break-words text-sm font-semibold">{student.batch.programme.name}</p></div>
-          <div><p className="text-xs font-medium text-slate-500">Specialization</p><p className="mt-1 break-words text-sm font-semibold">{student.specializationCode ?? 'Not recorded'}</p></div>
-          <div><p className="text-xs font-medium text-slate-500">Current semester</p><p className="mt-1 text-sm font-semibold">{student.semester ? `${student.semester.name} · ${student.semester.ordinal}` : 'Not recorded'}</p></div>
-          <div><p className="text-xs font-medium text-slate-500">Academic verification</p><p className="mt-1 text-sm font-semibold">{student.verification === 'VERIFIED' ? 'Verified' : student.verification === 'REJECTED' ? 'Needs correction' : 'Pending'}</p></div>
-          <div><p className="text-xs font-medium text-slate-500">Academic status</p><p className="mt-1 text-sm font-semibold">{student.academicStatus === 'ACTIVE' ? 'Active' : student.academicStatus.toLowerCase().replaceAll('_', ' ')}</p></div>
-        </div>}
-        {phase && <div className="mt-5 grid gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2"><div><p className="text-xs font-medium text-slate-500">Accommodation dates</p><p className="mt-1 font-semibold">{phaseStart}</p><p className="text-sm text-slate-600">to {phaseEnd}</p><p className="mt-2 text-xs text-slate-500">Check-in · {phaseStart} · Checkout · {phaseEnd}</p></div><div><p className="text-xs font-medium text-slate-500">Attendance</p><p className="mt-1 font-semibold">{attending ? 'Confirmed' : recordedAttendance ? 'Response recorded' : 'Pending'}</p><p className="text-sm text-slate-600">{phase.name} · {phase.event.name}</p>{!attending && phaseRecord?.phase.registrationDeadline && <p className="mt-2 text-xs text-slate-500">Registration deadline · {dateTime(phaseRecord.phase.registrationDeadline, timezone)}</p>}<p className="mt-1 text-xs text-slate-500">Booking window · {bookingOpen ? 'Open now' : bookingInFuture ? `Opens ${dateTime(bookingOpening!, timezone)}` : bookingClosing && Date.parse(bookingClosing) <= now ? 'Closed' : 'Not configured'}</p></div></div>}
-        {room && <div className="mt-5 rounded-2xl bg-slate-50 px-4 py-3"><p className="text-xs font-medium text-slate-500">Your room</p><p className="mt-1 font-semibold">{room}</p><p className="mt-1 text-xs text-slate-500">Booking reference · {currentBooking?.reference ?? 'Issued after confirmation'}</p></div>}
-        <div className="mt-6 flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-semibold">{actionLabel}</p><p className="mt-1 max-w-xl text-sm text-slate-600">{actionDetail}</p></div>{actionHref ? <Link aria-disabled={actionDisabled} className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded-full px-5 text-sm font-semibold ${actionDisabled ? 'pointer-events-none bg-slate-200 text-slate-500' : 'bg-slate-900 text-white hover:bg-slate-800'}`} to={actionHref}>{actionLabel}</Link> : <button type="button" onClick={actionClick ?? undefined} disabled={actionDisabled} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-slate-900 px-5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60">{actionLabel}</button>}</div>
-        {attendanceError && <p role="alert" className="mt-3 text-sm text-rose-700">{attendanceError}</p>}
-        {currentBooking?.status === 'CONFIRMED' && <div className="mt-4 flex flex-wrap gap-3"><Link className="text-sm font-medium text-indigo-700 hover:underline" to="/student/accommodation">View booking</Link><Link className="text-sm font-medium text-indigo-700 hover:underline" to="/student/bookings?view=passes">Digital pass</Link></div>}
-      </motion.section>
-      <aside className="flex flex-col gap-5 lg:col-span-4">
-        <motion.section {...cardMotion} className="rounded-3xl bg-white p-6 shadow-[0_4px_24px_rgba(15,23,42,0.04)]"><h2 className="font-semibold">Your next dates</h2>{phase ? <div className="mt-4 space-y-4"><div className="flex justify-between gap-4"><div><p className="text-sm font-medium">Arrival</p><p className="mt-1 text-sm text-slate-600">{phaseStart}</p></div><span className="text-xs text-slate-500">Check-in</span></div><div className="border-t border-slate-100 pt-4"><div className="flex justify-between gap-4"><div><p className="text-sm font-medium">Departure</p><p className="mt-1 text-sm text-slate-600">{phaseEnd}</p></div><span className="text-xs text-slate-500">Checkout</span></div></div></div> : <p className="mt-3 text-sm text-slate-600">{data.phaseAssignment.message}</p>}</motion.section>
-        <motion.section {...cardMotion} className="rounded-3xl bg-white p-6 shadow-[0_4px_24px_rgba(15,23,42,0.04)]"><div className="flex items-center justify-between gap-3"><h2 className="font-semibold">Important updates</h2><Link to="/student/notifications" aria-label="View all updates" className="text-sm font-medium text-indigo-700">All updates</Link></div>{data.notifications.length ? <ul className="mt-3 divide-y divide-slate-100">{data.notifications.map(note => <li key={note.id} className="py-3 first:pt-0 last:pb-0"><p className="text-sm font-medium">{note.title}</p><p className="mt-1 line-clamp-2 text-sm text-slate-600">{note.body}</p></li>)}</ul> : <p className="mt-3 text-sm text-slate-600">No new updates.</p>}</motion.section>
-      </aside>
+  const arrivalAt = currentBooking?.startsAt ?? phaseStartDate
+  const departureAt = currentBooking?.endsAt ?? phaseEndDate
+  const ticketDateTime = (value: string | null) => value ? formatOverviewDateTime(value, timezone) : t('student.datesPending')
+  const programme = student?.batch.programme.code || student?.batch.programme.name || t('student.academicUnavailable')
+  const programmeMeta = [programme, student?.specializationCode].filter(Boolean).join(' · ')
+  const updates = data.notifications.map(note => {
+    const title = cleanOverviewUpdate(note.title)
+    const body = cleanOverviewUpdate(note.body)
+    const content = `${title} ${body}`.toLowerCase()
+    const status = /cancel|expired|declined|rejected/.test(content) ? 'CANCELLED'
+      : /confirm|confirmed|approved|accepted|ready|issued/.test(content) ? 'CONFIRMED'
+        : /review|pending|awaiting|submitted|request/.test(content) ? 'IN REVIEW' : 'UPDATE'
+    return { ...note, title, body: safeOverviewUpdateBody(body, status === 'CANCELLED'), status }
+  }).filter(note => note.title || note.body).slice(0, 3)
+  const passReady = !!currentBooking && currentBooking.status === 'CONFIRMED' && data.booking.passes > 0
+  const attendanceLabel = attending ? 'Attendance confirmed' : recordedAttendance ? 'Attendance response recorded' : 'Attendance not recorded'
+  const bookingSummary = currentBooking?.status === 'CONFIRMED'
+    ? `${currentBooking.bed.room.floor.hostel.name}, room ${currentBooking.bed.room.number}, bed ${currentBooking.bed.label}.`
+    : currentBooking?.status === 'HOLD' ? 'Your bed is on temporary hold; finish confirmation to secure it.'
+      : currentBooking?.status === 'WAITLISTED' ? 'You are on the waitlist; a bed is not confirmed.'
+        : 'No active booking is recorded for your assigned phase.'
+
+  return <div className="-mx-4 min-h-[calc(100vh-5rem)] bg-[#F3F4F6] px-4 py-6 sm:-mx-6 sm:min-h-[calc(100vh-6rem)] sm:px-6 sm:py-8">
+    <div className="mx-auto max-w-5xl space-y-8 sm:space-y-10">
+      <header>
+        <h1 className="font-serif text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">{t('student.greeting', { name: student?.name ?? 'there' })}</h1>
+        <p className="mt-2 text-sm text-slate-600 sm:text-base">{t('student.tagline')}</p>
+      </header>
+
+      <section aria-label="Student stay pass" className="relative grid overflow-hidden rounded-2xl bg-[#0B2A5B] text-white shadow-[0_18px_45px_rgba(11,42,91,0.16)] md:grid-cols-[7fr_3fr]">
+        <div className="p-6 sm:p-8 lg:p-10">
+          <p className="text-xs font-semibold tracking-[0.16em] text-sky-200">{'STAY PASS · ' + (phase?.event.name ?? currentBooking?.event.name ?? 'Campus immersion').toUpperCase()}</p>
+          <h2 className="mt-3 font-serif text-3xl font-bold tracking-tight sm:text-4xl">{currentBooking?.phase.name ?? (phase ? t('student.phase', { number: phase.number }) : 'Phase pending')}</h2>
+          <p className="mt-1 text-sm text-sky-100">{currentBooking?.status === 'CONFIRMED' ? bookingStatus : currentBooking?.status === 'HOLD' ? 'Temporary bed hold' : currentBooking?.status === 'WAITLISTED' ? 'Waitlist status' : data.phaseAssignment.message}</p>
+          <div className="mt-8 grid gap-5 border-t border-white/15 pt-5 sm:grid-cols-2">
+            <div><p className="text-xs font-bold tracking-[0.14em] text-sky-200">ARRIVE</p><p className="mt-1 font-semibold">{ticketDateTime(arrivalAt)}</p></div>
+            <div><p className="text-xs font-bold tracking-[0.14em] text-sky-200">DEPART</p><p className="mt-1 font-semibold">{ticketDateTime(departureAt)}</p></div>
+          </div>
+          {attendanceError && <p role="alert" className="mt-4 text-sm text-rose-100">{attendanceError}</p>}
+        </div>
+
+        <div className="relative flex flex-col justify-between gap-5 border-t border-dashed border-white/25 p-6 md:border-l md:border-t-0 md:p-7">
+          <span aria-hidden="true" className="absolute -left-3 top-0 hidden size-6 -translate-y-1/2 rounded-full bg-[#F3F4F6] md:block" />
+          <span aria-hidden="true" className="absolute -left-3 bottom-0 hidden size-6 translate-y-1/2 rounded-full bg-[#F3F4F6] md:block" />
+          <div className="grid grid-cols-2 gap-x-4 gap-y-4 md:grid-cols-1">
+            <div><p className="text-xs font-bold tracking-[0.14em] text-sky-200">ROLL NUMBER</p><p className="mt-1 break-words text-sm font-semibold">{student?.registrationNo ?? t('student.notRecorded')}</p></div>
+            <div><p className="text-xs font-bold tracking-[0.14em] text-sky-200">PROGRAMME</p><p className="mt-1 break-words text-sm font-semibold">{programmeMeta || t('student.notRecorded')}</p></div>
+            <div><p className="text-xs font-bold tracking-[0.14em] text-sky-200">SEMESTER</p><p className="mt-1 text-sm font-semibold">{student?.semester?.name ?? t('student.notRecorded')}</p></div>
+          </div>
+          <div>
+            <p className="mb-4 flex items-center gap-2 text-xs font-medium text-sky-100"><span className={`size-2 rounded-full ${attending ? 'bg-[#22C55E]' : 'bg-amber-400'}`} />{attendanceLabel}</p>
+            {phase && !attending && !currentBooking && (registrationOpen
+              ? <button type="button" onClick={() => void confirmAttendance()} disabled={savingAttendance} className="mb-3 inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-white/35 px-4 text-sm font-semibold text-white hover:bg-white/10 disabled:opacity-60">{savingAttendance ? t('studentAction.saving') : t('studentAction.attendance')}</button>
+              : <Link to="/student/support" className="mb-3 inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-white/35 px-4 text-sm font-semibold text-white hover:bg-white/10">{t('studentAction.support')}</Link>)}
+            <Link to="/student/bookings" className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-white px-4 py-3 text-sm font-bold text-[#0B2A5B] transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B2A5B]">View my booking</Link>
+          </div>
+        </div>
+      </section>
+
+      <nav aria-label="Stay actions" className="grid grid-cols-1 gap-6 md:grid-cols-3 md:gap-8">
+        {[
+          { title: 'My booking', detail: bookingSummary, to: '/student/bookings' },
+          { title: 'Digital pass', detail: passReady ? 'QR pass ready' : currentBooking?.status === 'CONFIRMED' ? 'Pass not yet available.' : 'A confirmed booking is required for a pass.', to: '/student/stay/pass' },
+          { title: 'Arrival and departure', detail: `Check-in ${ticketDateTime(arrivalAt)}. Checkout ${ticketDateTime(departureAt)}.`, to: '/student/bookings?view=arrival' },
+        ].map(item => <Link key={item.title} to={item.to} className="group border-t-2 border-[#0B2A5B] pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+          <span className="flex items-center justify-between gap-3 font-serif text-lg font-bold text-slate-900">{item.title}<ArrowRight size={17} aria-hidden="true" className="shrink-0 transition-transform group-hover:translate-x-1" /></span>
+          <span className="mt-2 block text-sm leading-relaxed text-slate-600">{item.detail}</span>
+        </Link>)}
+      </nav>
+
+      <section aria-label="Latest status updates" className="border-t border-slate-300/80 pt-6">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-3 md:gap-8">
+          {updates.length ? updates.map(note => <article key={note.id} className="min-w-0">
+            <p className={`text-xs font-bold tracking-[0.12em] ${note.status === 'CONFIRMED' ? 'text-emerald-700' : note.status === 'IN REVIEW' ? 'text-amber-700' : note.status === 'CANCELLED' ? 'text-slate-500' : 'text-indigo-700'}`}>{note.status}</p>
+            <h2 className="mt-2 line-clamp-2 font-semibold text-slate-900">{note.title || 'Update'}</h2>
+            <p className="mt-1 line-clamp-2 text-sm text-slate-600">{note.body || 'Details are not available.'}</p>
+          </article>) : <p className="text-sm text-slate-600">No recent updates are available.</p>}
+        </div>
+        <Link to="/student/notifications" className="mt-5 inline-flex text-sm font-semibold text-indigo-700 hover:text-indigo-900">View all updates <ArrowRight size={15} className="ml-1" aria-hidden="true" /></Link>
+      </section>
+
+      <footer className="flex flex-col justify-between gap-4 border-t border-slate-300/80 pt-5 text-xs text-slate-600 sm:flex-row sm:items-center">
+        <nav aria-label="Student links" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Link className="hover:text-slate-950" to="/student/accommodation">Book accommodation</Link><span aria-hidden="true">·</span>
+          <Link className="hover:text-slate-950" to="/student/roommates">My roommates</Link><span aria-hidden="true">·</span>
+          <Link className="hover:text-slate-950" to="/student/support">Help and support</Link><span aria-hidden="true">·</span>
+          <Link className="hover:text-slate-950" to="/student/bookings?view=history">Booking history</Link><span aria-hidden="true">·</span>
+          <Link className="hover:text-slate-950" to="/student/profile">Settings</Link>
+        </nav>
+        <p className="shrink-0">Unofficial prototype for IIT Patna hybrid programmes.</p>
+      </footer>
     </div>
-    <section aria-label="Student shortcuts" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">{quickLinks.map(item => item.disabled ? <span key={item.label} aria-disabled="true" className="flex min-h-11 items-center justify-center rounded-full border border-slate-200/70 bg-white/60 px-3 text-center text-xs font-medium text-slate-400 sm:text-sm">{item.label}</span> : <Link key={item.label} to={item.to} className="flex min-h-11 items-center justify-center rounded-full border border-slate-200 bg-white px-3 text-center text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 sm:text-sm">{item.label}</Link>)}</section>
-    <div className="flex flex-wrap gap-4 border-t border-slate-200/70 pt-4 text-sm"><Link to="/student/bookings?view=history" className="text-slate-600 hover:text-slate-900">Booking history</Link><Link to="/student/profile" className="text-slate-600 hover:text-slate-900">Settings</Link></div>
   </div>
 }
 export function HostelOverview({ staff = false }: { staff?: boolean }) {
